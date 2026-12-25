@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import json
+import time
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -11,6 +13,7 @@ from eval_harness import rejudge
 from eval_harness.cli import main
 from eval_harness.v2_recorded import read
 
+from test_practice import grade
 from test_full_flow import execute, flow_setup, worker_for  # noqa: F401  (fixture)
 
 
@@ -93,3 +96,18 @@ def test_cli_preview_and_missing_approval(stored, capsys):
     assert main(["rejudge-flow", "--flow", str(stored), "--roles", "A3"]) == 0
     assert json.loads(capsys.readouterr().out)["roles"]["A3"]["status"] == "READY"
     assert main(["rejudge-flow", "--flow", str(stored), "--roles", "A3", "--execute"]) == 4
+
+
+def test_practice_rejudge_continues_from_the_saved_run_without_calls(stored, tmp_path):
+    info = rejudge.make_preview(stored, 1, ["A3"], "practice")
+    assert info["maximum_api_attempts"] == 0
+    with ThreadPoolExecutor(1) as pool:
+        job = pool.submit(rejudge.execute, stored, 1, ["A3"], info["approval_sha256"], tmp_path / "out", "practice")
+        while not (found := list((tmp_path / "out").glob("*/practice/p2-A3/question.md"))) and not job.done():
+            time.sleep(0.1)
+        if found:
+            time.sleep(0.2)  # the question file is complete
+            (found[0].parent / "answer.json").write_text(
+                json.dumps(grade(found[0].parent), ensure_ascii=False), encoding="utf-8")
+        summary = read(job.result() / "summary.json")
+    assert summary["status"] == "COMPLETED" and summary["results"]["A3"]["status"] == "COMPLETED"

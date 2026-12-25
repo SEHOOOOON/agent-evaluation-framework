@@ -99,6 +99,20 @@ def test_repeats_are_written_once_and_nothing_is_lost():
     assert expand(practice.share_repeats(evidence_catalog(packet())[0]), {}) == packet().sources
 
 
+def test_only_an_oversized_payload_shares_repeats(monkeypatch):
+    from eval_harness import openai_judge
+    steps = [dict(action="장비를 고르고 저장한다. " * 20) for _ in range(5)]
+    stored = packet().model_copy(update=dict(sources=dict(artifact=steps)))
+    _, plain, catalog, _, size = openai_judge.judge_payload(stored, "m")
+    assert plain["sources"] == evidence_catalog(stored)[0] and "repeat_note" not in plain
+    before = practice.question(stored)
+    monkeypatch.setattr(openai_judge, "MAX_JUDGE_PAYLOAD_BYTES", size - 1)
+    _, shared, same_catalog, _, smaller = openai_judge.judge_payload(stored, "m")
+    assert smaller < size and shared["repeat_note"] and same_catalog == catalog
+    assert expand(shared["sources"], {}) == stored.sources
+    assert practice.question(stored) == before  # never shared twice
+
+
 def test_answer_is_marked_practice_and_never_routes_to_a_paid_judge(tmp_path):
     _, _, stored = exported(tmp_path)
     good = answer(JudgePacket.model_validate(json.loads(stored.read_text(encoding="utf-8"))))
@@ -181,8 +195,27 @@ def run_pipeline(args): return run_agent1(args) or run_agent2(args)
 '''
 
 
-def test_live_practice_flow_judges_agent1_while_p1_is_still_running(flow_setup, monkeypatch):
+def grade(folder):
+    text = (folder / "question.md").read_text(encoding="utf-8")
+    ids = sorted(set(re.findall(r'"criterion_id":"([A-Z0-9-]+)"', text)))
+    sha = re.search(r'"packet_sha256":"([0-9a-f]{64})"', text)[1]
+    return dict(packet_sha256=sha, limitations=[], judgments=[dict(
+        criterion_id=c, verdict="REVIEW", reason="확인할 자료 부족", evidence_ids=["E1"], score=None) for c in ids])
+
+
+@pytest.mark.parametrize("agent2_too_large", [False, True])
+def test_live_practice_flow_judges_agent1_while_p1_is_still_running(flow_setup, monkeypatch, agent2_too_large):
+    from eval_harness import full_flow
     from eval_harness.full_flow import FlowSpec, make_preview, run_flow
+    from eval_harness.openai_judge import MAX_JUDGE_PAYLOAD_BYTES
+    if agent2_too_large:
+        collect = full_flow.collect_packets
+        def oversized(*args):
+            packets = collect(*args)
+            if "A2" in packets:
+                packets["A2"].sources["trace"]["probe"] = "x" * MAX_JUDGE_PAYLOAD_BYTES
+            return packets
+        monkeypatch.setattr(full_flow, "collect_packets", oversized)
     target, config, spec, output = flow_setup
     (target / "src/qa_pipeline_execution.py").write_text(STUB_EXECUTION, encoding="utf-8")
     (target / "src/qa_pipeline_orchestrator.py").write_text(STUB_PIPELINE, encoding="utf-8")
@@ -193,13 +226,6 @@ def test_live_practice_flow_judges_agent1_while_p1_is_still_running(flow_setup, 
     spec = FlowSpec.model_validate(dict(spec.model_dump(), judge_model="practice", trial_timeout_seconds=60,
                                         generation_model="claude-code-bridge"))
     order, done = [], threading.Event()
-
-    def grade(folder):
-        text = (folder / "question.md").read_text(encoding="utf-8")
-        ids = sorted(set(re.findall(r'"criterion_id":"([A-Z0-9-]+)"', text)))
-        sha = re.search(r'"packet_sha256":"([0-9a-f]{64})"', text)[1]
-        return dict(packet_sha256=sha, limitations=[], judgments=[dict(
-            criterion_id=c, verdict="REVIEW", reason="확인할 자료 부족", evidence_ids=["E1"], score=None) for c in ids])
 
     def answer_everything():
         while not done.wait(0.2):
@@ -220,8 +246,13 @@ def test_live_practice_flow_judges_agent1_while_p1_is_still_running(flow_setup, 
         helper.join()
     result = json.loads((root / "result.json").read_text(encoding="utf-8"))
     row = result["trials"][0]
-    assert order == ["p1-001", "p2-A1", "p1-002", "p2-A2"]
     assert (result["mode"], result["api_request_attempts"], result["generation_attempts"]) == ("PRACTICE", 0, 2)
+    if agent2_too_large:
+        # FLOW-20261225-055813-a479d4: one oversized packet erased grades that were already given.
+        assert order == ["p1-001", "p2-A1", "p1-002"] and result["stop_reason"] == "JUDGE_PREFLIGHT_FAILED"
+        assert (row["judges"]["A1"]["status"], row["judges"]["A2"]["status"]) == ("COMPLETED", "ERROR")
+        return
+    assert order == ["p1-001", "p2-A1", "p1-002", "p2-A2"]
     assert {k: (v["status"], v["official"]) for k, v in row["judges"].items()} == {
         "A1": ("COMPLETED", False), "A2": ("COMPLETED", False)}
 

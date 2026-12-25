@@ -35,7 +35,7 @@ from .claude_judge import (DESTINATION as CLAUDE_DESTINATION, MAX_CALLS as CLAUD
 from .v2_recorded import (child, digest, read, write, target_pin, inventory, execution_rows,
                           finding_matches_execution, report_counts_match, handoff_checks)
 
-VERSION = "full-flow-0.23"
+VERSION = "full-flow-0.24"
 DEFAULT_SRS = "docs/01_PRODUCT_SRS.md"
 DEFAULT_PRODUCT_HTML = "product_baseline/virtual-controller.html"
 ROLES = ("A1", "A2", "A3", "A4")
@@ -1516,7 +1516,10 @@ def run_flow(target, spec, config_root, output_root, approval_sha256, *, worker=
                               for role, (packet, _, _) in prepared.items() if role not in early})
             for role, (packet, preview, destination) in prepared.items():
                 try:
-                    if result["stop_reason"]:
+                    # An answer given while P1 was still running stays valid when only another
+                    # role's packet could not be prepared.
+                    answered = role in early and result["stop_reason"] == "JUDGE_PREFLIGHT_FAILED"
+                    if result["stop_reason"] and not answered:
                         row["judges"][role] = {"status": "NOT_EVALUATED", "reason": "SAFETY_STOP"}
                         continue
                     result["judge_slots_used"] += 1

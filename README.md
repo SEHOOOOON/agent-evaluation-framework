@@ -40,6 +40,11 @@ python -m eval_harness full-flow --target ../qa-agent-pipeline-v2 --spec benchma
 # 저장된 실행을 다시 채점 (프로젝트 1을 다시 돌리지 않음)
 python -m eval_harness rejudge-flow --flow evaluation-runs/<FLOW-...> --roles A1 A2 A3 A4
 
+# 유료 호출 없이 연습: P1 v2를 돌리면서 바로 채점. 질문은 practice/ 폴더에 나오고 답 파일을 기다림
+python -m eval_harness full-flow --target <P1 v2 폴더> --spec benchmarks/p1_v2/full_flow.fan.json
+# 멈췄으면 저장된 증거로 남은 역할만 이어서 연습 채점
+python -m eval_harness rejudge-flow --flow evaluation-runs/<FLOW-...> --roles A3 A4 --model practice
+
 # 같은 저장 실행을 Claude로 채점 (모델 이름이 claude-로 시작하면 Claude 채점기, ANTHROPIC_API_KEY 필요)
 # 기본 생각 깊이는 high. 다른 깊이는 이름 뒤에 붙임(예: claude-sonnet-5-5:medium).
 # 2026-10-24부터 대표 시나리오 명세의 채점 기본 모델은 claude-sonnet-5-5(생성은 OpenAI, 채점은 다른 회사 모델).

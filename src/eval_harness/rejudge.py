@@ -17,13 +17,14 @@ import shutil
 import tempfile
 import zipfile
 
+from . import practice
 from .full_flow import ROLES, FlowSpec, collect_packets
 from .openai_judge import encode
 from .claude_judge import MAX_CALLS as CLAUDE_MAX_CALLS, is_claude_model
 from .judges import evaluate, preview as judge_preview
 from .v2_recorded import digest, inventory, read, write
 
-VERSION = "rejudge-flow-1.0"
+VERSION = "rejudge-flow-1.1"
 MAX_ARCHIVE_BYTES = 500_000_000
 MAX_MEMBERS = 50_000
 
@@ -95,7 +96,7 @@ def make_preview(flow: Path, trial: int, roles, model: str | None = None):
         return dict(version=VERSION, flow=flow.resolve().name, trial=trial, run_id=record["run_id"],
                     model=model, roles=rows,
                     maximum_api_attempts=sum(v["status"] == "READY" for v in rows.values())
-                    * (CLAUDE_MAX_CALLS if is_claude_model(model) else 1),
+                    * (0 if model == practice.JUDGE_MODEL else CLAUDE_MAX_CALLS if is_claude_model(model) else 1),
                     executable=all(v["status"] == "READY" for v in rows.values()),
                     original_scores_unchanged=True,
                     note="미리보기는 호출하지 않습니다. 실행 결과는 새 출력 폴더에만 쓰며 원래 FLOW 기록과 점수는 바꾸지 않습니다.",
@@ -121,15 +122,19 @@ def execute(flow: Path, trial: int, roles, approval_sha256: str, output_root: Pa
     summary = dict(info, status="RUNNING", results={})
     work = Path(tempfile.mkdtemp(prefix="qaf-rejudge-"))
     try:
-        _, _, _, packets, _ = _packets(flow, trial, list(info["roles"]), work)
+        _, _, spec, packets, _ = _packets(flow, trial, list(info["roles"]), work)
         for role, packet in packets.items():
             row = info["roles"][role]
             try:
                 fresh = judge_preview(packet, info["model"])
                 if fresh["approval_sha256"] != row["approval_sha256"]:
                     raise ValueError("Packet changed after preview")
-                judged = evaluate(packet, info["model"], row["approval_sha256"], out / role,
-                                  client_factory=client_factory)
+                if info["model"] == practice.JUDGE_MODEL:
+                    judged = practice.evaluate(packet, out / role, out / "practice" / f"p2-{role}",
+                                               spec.trial_timeout_seconds)
+                else:
+                    judged = evaluate(packet, info["model"], row["approval_sha256"], out / role,
+                                      client_factory=client_factory)
                 verdict = read(judged / "result.json")
                 summary["results"][role] = dict(status=verdict.get("status"), assessment=verdict.get("assessment"),
                                                 output=judged.relative_to(out).as_posix())
