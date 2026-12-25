@@ -1,5 +1,6 @@
 from copy import deepcopy
 import json
+import re
 import os
 import shutil
 from pathlib import Path
@@ -1503,3 +1504,46 @@ def test_verified_agent1_pause_marks_execution_checks_not_applicable(tmp_path):
     # Without a verified pause, missing execution evidence stays REVIEW.
     plain = {j["criterion_id"]: j for j in python_scores(run, [])["judgments"]}
     assert plain["A4-01"]["verdict"] == "REVIEW"
+
+
+def _raw_and_joined_tc(change=None):
+    """One TC as the model wrote it (ER-001..) and as P1 saved it after joining the TCs (ER-006..)."""
+    text = "잠긴 장비의 설정 온도는 조작 전 값 그대로이다. " * 20
+    raw = {"results": [{"id": "ER-001", "text": text}, {"id": "ER-002", "text": "무시"}], "restore": ["ER-002", "ER-001"]}
+    joined = json.loads(json.dumps(raw).replace("ER-001", "ER-006").replace("ER-002", "ER-007"))
+    if change:
+        change(raw)
+    return raw, joined
+
+
+def test_a_tc_that_only_got_new_result_numbers_is_sent_once_and_can_be_restored():
+    """FLOW-20261225-092912-768d50: 10 TCs were sent twice and Agent 2 went over the judge limit."""
+    from eval_harness.full_flow import compact_evidence
+    raw, joined = _raw_and_joined_tc()
+    compact = compact_evidence({"artifact": {"tc": joined}, "trace": {"tc": raw, "attempt": 1}})
+    assert compact["artifact"]["tc"] == joined
+    sent = compact["trace"]["tc"]
+    assert sent == {"evidence_reference": ["artifact", "tc"],
+                    "same_except_result_ids": {"ER-006": "ER-001", "ER-007": "ER-002"}}
+    restored = re.sub(r"ER-\d+", lambda m: sent["same_except_result_ids"][m.group()], json.dumps(joined))
+    assert json.loads(restored) == raw
+
+
+@pytest.mark.parametrize("change", [
+    lambda raw: raw["restore"].reverse(),                 # points at the other result
+    lambda raw: raw["results"][1].update(text="반영"),     # another expected value
+])
+def test_a_tc_with_a_real_difference_is_never_replaced_by_the_saved_one(change):
+    from eval_harness.full_flow import compact_evidence
+    raw, joined = _raw_and_joined_tc(change)
+    assert compact_evidence({"artifact": {"tc": joined}, "trace": {"tc": raw}})["trace"]["tc"]["restore"] == raw["restore"]
+
+
+def test_only_p1s_fixed_name_table_is_left_out_of_the_agent2_request():
+    from eval_harness.full_flow import FIXED_TABLE_HEAD, request_evidence
+    table = '{"조작": "device.select"}'
+    text = "[요청]\n잠금" + FIXED_TABLE_HEAD + table + "\n\n[이전 TC 후보]\n그대로"
+    sent = request_evidence({"payload": {"input": [{"role": "user", "content": text}]}})["payload"]["input"][0]["content"]
+    assert table not in sent and sent.startswith("[요청]\n잠금") and sent.endswith("\n\n[이전 TC 후보]\n그대로")
+    from hashlib import sha256
+    assert sha256(table.encode()).hexdigest() in sent and "FIXED_TARGET_NAME_TABLE" in sent

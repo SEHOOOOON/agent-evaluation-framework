@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from hashlib import sha256
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import signal
@@ -35,7 +36,7 @@ from .claude_judge import (DESTINATION as CLAUDE_DESTINATION, MAX_CALLS as CLAUD
 from .v2_recorded import (child, digest, read, write, target_pin, inventory, execution_rows,
                           finding_matches_execution, report_counts_match, handoff_checks)
 
-VERSION = "full-flow-0.25"
+VERSION = "full-flow-0.26"
 DEFAULT_SRS = "docs/01_PRODUCT_SRS.md"
 DEFAULT_PRODUCT_HTML = "product_baseline/virtual-controller.html"
 ROLES = ("A1", "A2", "A3", "A4")
@@ -492,7 +493,14 @@ def compact_evidence(source):
     is rewritten, removed, or converted into a verdict by this projection.
     """
     seen = {}
+    renumbered = {}
     direct_text = {}
+
+    def result_numbers(encoded):
+        """P1 renumbers ER-001.. when it joins the TCs, so a raw TC differs from the saved one only there."""
+        order = list(dict.fromkeys(re.findall(r"ER-\d{3,}", encoded)))
+        slots = {number: f"ER-#{index}" for index, number in enumerate(order)}
+        return re.sub(r"ER-\d{3,}", lambda m: slots[m.group()], encoded), order
 
     def factor_text(value):
         # Mixed prose/JSON requests can embed an exact core value. Keep literal
@@ -527,6 +535,13 @@ def compact_evidence(source):
         if len(encoded.encode("utf-8")) >= 512:
             if encoded in seen and not direct:
                 return {"evidence_reference": seen[encoded]}
+            shape, numbers = result_numbers(encoded) if isinstance(value, dict) else (None, [])
+            if numbers and not direct and shape in renumbered:
+                target, target_numbers = renumbered[shape]
+                return {"evidence_reference": target,
+                        "same_except_result_ids": dict(zip(target_numbers, numbers))}
+            if numbers:
+                renumbered.setdefault(shape, (path, numbers))
             if isinstance(value, str):
                 if direct:
                     direct_text.setdefault(value, path)
@@ -541,6 +556,9 @@ def compact_evidence(source):
             return [visit(v, path + [str(i)]) for i, v in enumerate(value)]
         return value
     return visit(source, [])
+
+
+FIXED_TABLE_HEAD = "\n[새 기능 연결표]\n"
 
 
 def request_evidence(call, raw_sha256=None):
@@ -562,6 +580,15 @@ def request_evidence(call, raw_sha256=None):
                                   "raw_utf8_sha256": sha256(content.encode()).hexdigest(),
                                   "utf8_bytes": len(content.encode())}
             continue
+        if isinstance(content, str) and FIXED_TABLE_HEAD in content:
+            # full-flow-0.26: the table of target names is written by P1's code, not by the role,
+            # and is the same every Run (~38 KB). P1 itself checks the names. Keep identity, not text.
+            before, rest = content.split(FIXED_TABLE_HEAD, 1)
+            table, line_end, after = rest.partition("\n")
+            scan_payload(table)
+            omitted = {"payload_omitted": "FIXED_TARGET_NAME_TABLE",
+                       "raw_utf8_sha256": sha256(table.encode()).hexdigest(), "utf8_bytes": len(table.encode())}
+            content = message["content"] = before + FIXED_TABLE_HEAD + encode(omitted) + line_end + after
         if isinstance(content, str) and content.lstrip().startswith(("{", "[")):
             try:
                 message["content"] = {"parsed_json": json.loads(content),
