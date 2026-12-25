@@ -7,6 +7,7 @@ never merged into an official score or average.
 import json
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -17,7 +18,7 @@ from .openai_judge import (SAME_NOTE, SYSTEM, JudgePacket, JudgmentError, Refere
                            judge_payload, resolve_references, scan_payload, share_repeats)
 from .v2_recorded import read, write
 
-VERSION = "practice-0.4"
+VERSION = "practice-0.5"
 GENERATION_MODEL = "claude-code-bridge"  # the name P1 v2 already records for file answers
 JUDGE_MODEL = "practice"
 JUDGE = "연습(Claude Code)"
@@ -160,7 +161,30 @@ class FileClient:
 
 
 def evaluate(packet, output_root, folder, timeout, stop=None):
-    """The judge step of a live flow, answered through a file. Result shape follows the paid judges."""
+    """The judge step of a live flow, answered through files. Result shape follows the paid judges.
+
+    A list holds the parts of one role; each part is its own question and the lowest score counts.
+    """
+    if isinstance(packet, list):
+        with ThreadPoolExecutor(len(packet)) as pool:
+            outs = list(pool.map(lambda i: evaluate(packet[i - 1], Path(output_root) / f"part-{i}", f"{folder}-{i}",
+                                                    timeout, stop), range(1, len(packet) + 1)))
+        parts = [read(out / "result.json") for out in outs]
+        result = dict(parts[0], parts=[dict(tc_ids=p.sources["trace"]["part"]["tc_ids"], packet_sha256=r["packet_sha256"],
+                                            status=r["status"], judgments=r["judgments"]) for p, r in zip(packet, parts)])
+        failed = [part for part in parts if part["status"] != "COMPLETED"]
+        if failed:
+            result.update(status="ERROR", error=failed[0]["error"], judgments=[], assessment="INCOMPLETE")
+            result.pop("scoring", None)
+        else:
+            judgments = lowest(parts)
+            result.update(judgments=judgments, scoring=score_summary(judgments),
+                          limitations=[text for part in parts for text in part["limitations"]],
+                          assessment="ISSUES_FOUND" if any(p["assessment"] == "ISSUES_FOUND" for p in parts) else "REVIEW")
+        result.update(packet_sha256=None, finished_at=max(part["finished_at"] for part in parts))
+        out = Path(output_root) / ("JUDGE-" + uuid4().hex[:12])
+        write(out / "result.json", result)
+        return out
     packet = hide_p1_reviews(packet)
     out = Path(output_root) / ("JUDGE-" + uuid4().hex[:12])
     write(out / "packet.json", packet.model_dump())

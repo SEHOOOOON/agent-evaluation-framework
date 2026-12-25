@@ -28,14 +28,14 @@ from .detailed_rubric import role_items, VERSION as RUBRIC_VERSION, SCORE_VERSIO
 from .execution_observations import grade_run as grade_execution_observations
 from .product_expectations import ExpectedMismatch, classify as classify_product_expectation
 from .range_oracle import RangeKey, grade as grade_range
-from .openai_judge import JudgePacket, encode, scan_payload, _unique_json_fields
+from .openai_judge import JudgePacket, PayloadTooLarge, encode, judge_payload, scan_payload, _unique_json_fields
 from .judges import preview as judge_preview, evaluate as judge_evaluate
 from .claude_judge import (DESTINATION as CLAUDE_DESTINATION, MAX_CALLS as CLAUDE_MAX_CALLS, is_claude_model,
                            split_model as split_claude_model)
 from .v2_recorded import (child, digest, read, write, target_pin, inventory, execution_rows,
                           finding_matches_execution, report_counts_match, handoff_checks)
 
-VERSION = "full-flow-0.24"
+VERSION = "full-flow-0.25"
 DEFAULT_SRS = "docs/01_PRODUCT_SRS.md"
 DEFAULT_PRODUCT_HTML = "product_baseline/virtual-controller.html"
 ROLES = ("A1", "A2", "A3", "A4")
@@ -50,7 +50,7 @@ class FlowSpec(BaseModel):
     # 2026-10-24 사용자 결정: 채점은 생성(OpenAI)과 다른 회사 모델인 Claude Sonnet 5.5 high.
     judge_model: str = Field(default="claude-sonnet-5-5", pattern=r"^[A-Za-z0-9._:-]{1,100}$")
     trials: Literal[1, 5] = 1
-    max_candidates: int = Field(default=3, ge=1, le=10)
+    max_candidates: int = Field(default=3, ge=1, le=24)
     generation_calls_per_trial: int = Field(default=10, ge=1, le=24)
     generation_calls_total: int = Field(default=10, ge=1, le=120)
     judge_calls_total: int = Field(default=4, ge=0, le=20)
@@ -460,6 +460,8 @@ def catalog_evidence(snapshot):
             # restoration) for every approved TC. The full registration record repeats it with
             # automation bindings and grew to 0.8 MB for 35 TCs (FLOW-20261225-054721-2a645a).
             original = entry.pop("test_case_json")
+            for name in ("test_case_file", "test_case_sha256", "automation_file", "automation_sha256"):
+                entry.pop(name, None)  # file bindings, pinned by the catalog hash
             omissions.append({"path": f"approved_assets/{index}/test_case_json",
                               "reason": "LOCAL_ONLY_AGENT2_SAW_REUSE_CONTEXT_JSON",
                               "source_test_case_json_sha256": sha256(original.encode("utf-8")).hexdigest()})
@@ -1075,8 +1077,37 @@ def user_guidance_support(run):
     return result
 
 
-def collect_packets(run, work, spec, plan, checks):
-    """Select role evidence; do not feed evaluator material back into P1."""
+def judge_parts(run, work, spec, plan, checks, role, packet):
+    """Agent 3 works TC by TC, so a packet over the limit is collected again per group of TCs.
+
+    Nothing is cut: every TC is judged in one group on the full rubric, and the lowest
+    score counts. shortcut: practice only, a paid judge needs its call budget extended first.
+    """
+    def fits(candidate):
+        try:
+            judge_payload(candidate, spec.judge_model)
+            return True
+        except PayloadTooLarge:
+            return False
+    if role != "A3" or fits(packet):
+        return [packet]
+    groups, parts = [[case["tc_id"] for case in read(run / "agent2_test_design.json")["test_cases"]]], []
+    while groups:
+        group = groups.pop(0)
+        part = collect_packets(run, work, spec, plan, checks, tc_group=group)[role]
+        if fits(part) or len(group) == 1:
+            parts.append(part)  # one TC that is still too large is reported by the preflight
+        else:
+            half = (len(group) + 1) // 2
+            groups[:0] = [group[:half], group[half:]]
+    return parts
+
+
+def collect_packets(run, work, spec, plan, checks, *, tc_group=None):
+    """Select role evidence; do not feed evaluator material back into P1.
+
+    ``tc_group`` keeps the Agent 3 evidence of these TCs only (see judge_parts).
+    """
     docs = {}
     for original in sorted(run.rglob("*.json")):
         key = original.relative_to(run).as_posix()
@@ -1162,7 +1193,23 @@ def collect_packets(run, work, spec, plan, checks):
                                 code_references=code_references,
                                 trial_documents=[(key, value, docs.get((Path(key).parent / "agent3_manifest.json").as_posix(), {}))
                                                  for key, value in docs.items() if Path(key).name == "agent3_trial.json"])
-    for role in ROLES:
+    if tc_group is not None:
+        # Every hash above was checked on the whole Run; only the selection below is narrowed.
+        others = {case["tc_id"] for case in docs["agent2_test_design.json"]["test_cases"]} - set(tc_group)
+        docs = {key: value for key, value in docs.items() if not others & set(key.split("/"))}
+        design = docs["agent2_test_design.json"]
+        docs["agent2_test_design.json"] = dict(design, test_cases=[
+            case for case in design["test_cases"] if case["tc_id"] in tc_group])
+        execution = docs.get("validation_execution.json")
+        if execution:
+            rows = [row for row in execution.get("candidate_results") or [] if row.get("test_id") not in others]
+            docs["validation_execution.json"] = dict(execution, candidate_results=rows,
+                                                     candidate_result=rows[0] if rows else None)
+        support = execution_support(run, work, docs.get("validation_execution.json", {}), include_code=False,
+                                    code_references=[r for r in code_references if not others & set(r[0].split("/"))],
+                                    trial_documents=[(key, value, docs.get((Path(key).parent / "agent3_manifest.json").as_posix(), {}))
+                                                     for key, value in docs.items() if Path(key).name == "agent3_trial.json"])
+    for role in ROLES if tc_group is None else ("A3",):
         artifact_keys = {"A1": ["agent1_change_analysis.json"],
                          "A2": ["agent2_test_design.json"],
                          "A3": [key for key in docs if key.endswith("agent3_automation_plan.json")],
@@ -1275,6 +1322,9 @@ def collect_packets(run, work, spec, plan, checks):
                 source["execution"]["verified_support"] = support
             else:
                 source["trace"]["execution_support_unavailable"] = support["omissions"]
+        if tc_group is not None:
+            source["trace"]["part"] = {"tc_ids": tc_group, "note":
+                "자료가 커서 TC별로 나눈 묶음. 여기 없는 TC는 빠진 것이 아니라 다른 묶음에서 평가함"}
         omitted = []
         # Explicit delivery inventory: new/unmapped JSON cannot disappear
         # silently. This is availability metadata, never a PASS/FAIL grader.
@@ -1500,9 +1550,11 @@ def run_flow(target, spec, config_root, output_root, approval_sha256, *, worker=
                     row["judges"][role] = {"status": "NOT_EVALUATED", "reason": "SAFETY_STOP"}
                     continue
                 try:
-                    preview = judge_preview(packet, spec.judge_model)
+                    parts = judge_parts(run, work, spec, plan, row["checks"], role, packet) if spec.practice else [packet]
+                    previews = [judge_preview(part, spec.judge_model) for part in parts]
+                    preview = previews[0] if len(parts) == 1 else {"parts": previews}
                     write(destination / "preview.json", preview)
-                    prepared[role] = (packet, preview, destination)
+                    prepared[role] = (packet if len(parts) == 1 else parts, preview, destination)
                 except Exception as exc:
                     row["judges"][role] = {"status": "ERROR", "reason": type(exc).__name__}
                     preflight_failed = True

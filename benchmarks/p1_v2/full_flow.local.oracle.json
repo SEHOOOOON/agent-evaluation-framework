@@ -1,0 +1,122 @@
+{
+ "case_id": "V2-LOCAL",
+ "status": "DRAFT",
+ "human_reviewed": false,
+ "author": "benchmarks/p1_v2/rules.json 요청 3 (TC를 보기 전에 정한 초안)",
+ "request_sha256": "fba72f0a77227997851c55abf3bbeaa2aa4c214564823e3ecc39cb98a61a2480",
+ "note": "need가 '필수'인 규칙만 빠지면 잘못이다. '권장'은 빠져도 그것만으로 잘못이 아니다. '사람 확인'은 정답을 정하지 않았다.",
+ "expectations": [
+  {
+   "role": "A2",
+   "id": "S3-01",
+   "need": "필수",
+   "kind": "막히는 경우",
+   "requirements": [
+    "REQ-LOCAL-002"
+   ],
+   "quote": "잠긴 장비는 현장 리모컨으로 온도를 올려도 값이 그대로이고, 이력에 '무시'가 남습니다.",
+   "given": "잠긴 장비",
+   "when": "현장 리모컨으로 온도 +1",
+   "then": "이력에 '무시'",
+   "must_stay": "카드와 내부 설정 온도",
+   "current_screen": "일치",
+   "note": ""
+  },
+  {
+   "role": "A2",
+   "id": "S3-02",
+   "need": "필수",
+   "kind": "막히는 경우",
+   "requirements": [
+    "REQ-LOCAL-002"
+   ],
+   "quote": "잠김·오류·재부팅 중: 값 그대로, 이력에 '무시'.",
+   "given": "오류 장비",
+   "when": "현장 리모컨 조작(온도)",
+   "then": "이력에 '무시'",
+   "must_stay": "설정 온도, ERROR 상태",
+   "current_screen": "일치",
+   "note": ""
+  },
+  {
+   "role": "A2",
+   "id": "S3-03",
+   "need": "필수",
+   "kind": "막히는 경우",
+   "requirements": [
+    "REQ-LOCAL-002"
+   ],
+   "quote": "잠김·오류·재부팅 중: 값 그대로, 이력에 '무시'.",
+   "given": "재부팅 중인 장비",
+   "when": "현장 리모컨 조작(온도)",
+   "then": "이력에 '무시'",
+   "must_stay": "설정 온도(재부팅이 끝난 뒤에도)",
+   "current_screen": "일치",
+   "note": ""
+  },
+  {
+   "role": "A2",
+   "id": "S3-04",
+   "need": "필수",
+   "kind": "막히는 경우",
+   "requirements": [
+    "REQ-LOCAL-002"
+   ],
+   "quote": "통신이 끊긴 동안: 값 그대로, 이력에도 남기지 않음(다시 연결돼도 반영 안 함).",
+   "given": "통신 끊김",
+   "when": "현장 리모컨 조작(온도)",
+   "then": "이력에 남지 않음",
+   "must_stay": "설정 온도",
+   "current_screen": "일치",
+   "note": ""
+  },
+  {
+   "role": "A2",
+   "id": "S3-05",
+   "need": "필수",
+   "kind": "그대로여야 하는 경우",
+   "requirements": [
+    "REQ-LOCAL-002"
+   ],
+   "quote": "다시 연결돼도 반영 안 함",
+   "given": "통신이 끊긴 동안 현장 조작을 함",
+   "when": "통신 복구",
+   "then": "복구 뒤에도 현장 조작 값이 반영되지 않음",
+   "must_stay": "설정 온도",
+   "current_screen": "일치",
+   "note": ""
+  },
+  {
+   "role": "A2",
+   "id": "S3-06",
+   "need": "권장",
+   "kind": "막히는 경우",
+   "requirements": [
+    "REQ-LOCAL-002"
+   ],
+   "quote": "입력: 현장 리모컨 조작(설정 온도·전원)",
+   "given": "잠김·오류·재부팅 중·통신 끊김",
+   "when": "현장 리모컨으로 전원 조작",
+   "then": "위 네 상황과 같은 규칙",
+   "must_stay": "운전 상태",
+   "current_screen": "일치",
+   "note": ""
+  },
+  {
+   "role": "A2",
+   "id": "S3-07",
+   "need": "권장",
+   "kind": "되는 경우",
+   "requirements": [
+    "REQ-LOCAL-001"
+   ],
+   "quote": "카드·패널 값이 바뀌고 이력 '현장'.",
+   "given": "막는 조건이 없는 장비",
+   "when": "현장 리모컨 조작",
+   "then": "값이 바뀌고 이력에 '현장'",
+   "must_stay": "",
+   "current_screen": "일치",
+   "note": "차단만 보면 리모컨 자체가 고장 나도 통과하므로 비교용으로 권장한다."
+  }
+ ]
+}

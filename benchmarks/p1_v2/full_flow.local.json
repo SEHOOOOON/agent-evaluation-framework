@@ -1,0 +1,16 @@
+{
+ "case_id": "V2-LOCAL",
+ "request": "product_v2/변경요청_초안/시나리오3_현장_조작차단.json",
+ "oracle": "full_flow.local.oracle.json",
+ "generation_model": "claude-code-bridge",
+ "judge_model": "practice",
+ "trials": 1,
+ "max_candidates": 16,
+ "generation_calls_per_trial": 24,
+ "generation_calls_total": 24,
+ "judge_calls_total": 4,
+ "trial_timeout_seconds": 7200,
+ "product_timeout_seconds": 90,
+ "srs": "product_v2/SRS_v2.md",
+ "product_html": "product_v2/virtual-controller.html"
+}

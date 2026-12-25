@@ -313,6 +313,10 @@ def share_repeats(numbered):
     return visit(numbered)
 
 
+class PayloadTooLarge(ValueError):
+    pass
+
+
 def judge_payload(packet: JudgePacket, model: str):
     """Provider-neutral judge input shared by the OpenAI and Claude judges."""
     from .detailed_rubric import coverage
@@ -355,7 +359,7 @@ def judge_payload(packet: JudgePacket, model: str):
         if shared_bytes < payload_bytes:
             payload, payload_bytes = shared, shared_bytes
     if payload_bytes > MAX_JUDGE_PAYLOAD_BYTES:
-        raise ValueError(f"Judge payload is too large: {payload_bytes} > {MAX_JUDGE_PAYLOAD_BYTES} bytes; select relevant source content")
+        raise PayloadTooLarge(f"Judge payload is too large: {payload_bytes} > {MAX_JUDGE_PAYLOAD_BYTES} bytes; select relevant source content")
     return packet, payload, catalog, rubric_coverage, payload_bytes
 
 
