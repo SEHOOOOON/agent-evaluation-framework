@@ -40,12 +40,20 @@ def _build(raw):
         return dict(tc_id=raw.get("tc_id"), error=type(exc).__name__)
 
 
+def retry_failed(built, cases, build=_build):
+    """Four browsers at once can make one fail on a busy PC. Try those once more, alone."""
+    return [build(case) if "error" in item else item for item, case in zip(built, cases)]
+
+
 def main():
     config = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     cases = json.loads(Path(config["design"]).read_text(encoding="utf-8"))["test_cases"]
     with ProcessPoolExecutor(4, initializer=_start,
                              initargs=(config["p1_src"], config["product_html"], config["run_id"])) as pool:
         built = list(pool.map(_build, cases))
+    if any("error" in item for item in built):
+        _start(config["p1_src"], config["product_html"], config["run_id"])
+        built = retry_failed(built, cases)
     Path(config["output"]).write_text(json.dumps(built, ensure_ascii=False), encoding="utf-8")
 
 

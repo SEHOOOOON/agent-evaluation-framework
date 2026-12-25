@@ -50,6 +50,50 @@ def test_readable_text_is_the_same_json():
     assert "\n" in practice.readable(value) and json.loads(practice.readable(value)) == json.loads(encode(value))
 
 
+def expand(node, by_id):
+    """Undo share_repeats using only what the grader can see."""
+    if isinstance(node, dict) and "same_as" in node:
+        return by_id[node["same_as"]]
+    if isinstance(node, list) and len(node) == 2 and isinstance(node[0], str) and node[0][:1] == "E" and node[0][1:].isdigit():
+        value = by_id[node[1]["same_as"]] if isinstance(node[1], dict) and "same_as" in node[1] else node[1]
+        by_id[node[0]] = value
+        return value
+    if isinstance(node, dict):
+        value = {k: expand(v, by_id) for k, v in node.items()}
+    elif isinstance(node, list):
+        value = [expand(v, by_id) for v in node]
+    else:
+        return node
+    ids = numbers(node)
+    if len(ids) > 1:
+        by_id.setdefault(f"{ids[0]}~{ids[-1]}", value)
+    return value
+
+
+def numbers(node):
+    if isinstance(node, dict) and "same_as" in node:
+        return node["ids"].split("~")
+    if isinstance(node, list) and len(node) == 2 and isinstance(node[0], str) and node[0][:1] == "E" and node[0][1:].isdigit():
+        return [node[0]]
+    if isinstance(node, (dict, list)):
+        return [i for v in (node.values() if isinstance(node, dict) else node) for i in numbers(v)]
+    return []
+
+
+def test_repeats_are_written_once_and_nothing_is_lost():
+    step = dict(action="그룹 창에서 장비 두 대를 고르고 저장한다. " * 3, target="group.save", empty=[], blank="")
+    sources = dict(artifact=dict(a=[step, dict(step), dict(step, target="group.close")], one=[step["action"]],
+                                 wrong=dict(step, action=step["action"] + "26")),
+                   context=dict(srs=step["action"], n=1))
+    stored = packet().model_copy(update=dict(sources=sources))
+    numbered, catalog, _ = evidence_catalog(stored)
+    shared = practice.share_repeats(numbered)
+    assert expand(shared, {}) == sources
+    assert encode(shared).count(step["action"]) == 2  # once itself, once inside the changed one
+    assert shared["artifact"]["a"][1]["ids"] and shared["context"]["srs"][0] in catalog
+    assert expand(practice.share_repeats(evidence_catalog(packet())[0]), {}) == packet().sources
+
+
 def test_answer_is_marked_practice_and_never_routes_to_a_paid_judge(tmp_path):
     _, _, stored = exported(tmp_path)
     good = answer(JudgePacket.model_validate(json.loads(stored.read_text(encoding="utf-8"))))

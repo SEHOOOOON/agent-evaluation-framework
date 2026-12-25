@@ -5,6 +5,7 @@ use. Only the transport differs, so a practice result is marked as practice and 
 never merged into an official score or average.
 """
 import json
+import re
 from pathlib import Path
 
 from .detailed_rubric import VERSION as RUBRIC_VERSION, score_summary
@@ -12,10 +13,13 @@ from .openai_judge import (SYSTEM, JudgePacket, JudgmentError, ReferencedRespons
                            judge_payload, resolve_references, scan_payload)
 from .v2_recorded import read, write
 
-VERSION = "practice-0.1"
+VERSION = "practice-0.2"
 JUDGE = "연습(Claude Code)"
 WITHHELD = "P1이 스스로 검토한 결과라 이번 평가에서는 보여 주지 않음. 없는 것이 P1의 잘못은 아님"
 LINE_ABOVE = 200
+SAME_ABOVE = 60  # bytes; a shorter value costs about as much as the note that replaces it
+SAME_NOTE = ('같은 내용이 다시 나오면 {"same_as":"E3"}처럼 처음 나온 근거 번호만 적었습니다. "E3~E7"은 E3부터 E7까지 전체와 '
+             '같다는 뜻입니다. 빠진 내용이 아닙니다. ids는 이 자리의 근거 번호이고, 인용할 때는 이 자리의 번호를 쓰세요.')
 
 
 def hide_p1_reviews(packet):
@@ -26,6 +30,43 @@ def hide_p1_reviews(packet):
         if Path(name).name.startswith("checkpoint") or "grounding_review" in name:
             saved[name] = WITHHELD
     return JudgePacket.model_validate(packet.model_dump())
+
+
+def share_repeats(numbered):
+    """Write a repeated value once and point to it. Every evidence number keeps its place."""
+    first = {}
+
+    def leaf(node):
+        return isinstance(node, list) and len(node) == 2 and isinstance(node[0], str) and re.fullmatch(r"E\d+", node[0])
+
+    def plain(node):
+        """(value without numbers, numbers in order)"""
+        if leaf(node):
+            return node[1], [node[0]]
+        if isinstance(node, (dict, list)):
+            pairs = [(k, plain(v)) for k, v in (node.items() if isinstance(node, dict) else enumerate(node))]
+            ids = [i for _, (_, found) in pairs for i in found]
+            return ({k: v for k, (v, _) in pairs} if isinstance(node, dict) else [v for _, (v, _) in pairs]), ids
+        return node, []
+
+    def visit(node):
+        value, ids = plain(node)
+        text = encode(value)
+        if ids and len(text.encode("utf-8")) > SAME_ABOVE:
+            span = ids[0] if len(ids) == 1 else f"{ids[0]}~{ids[-1]}"
+            # A single value and a group holding only that value must not be mixed up.
+            key = (bool(leaf(node)), text)
+            if key in first:
+                same = {"same_as": first[key]}
+                return [node[0], same] if leaf(node) else dict(same, ids=span)
+            first[key] = span
+        if leaf(node):
+            return node
+        if isinstance(node, dict):
+            return {k: visit(v) for k, v in node.items()}
+        return [visit(v) for v in node] if isinstance(node, list) else node
+
+    return visit(numbered)
 
 
 def readable(value):
@@ -42,11 +83,12 @@ def readable(value):
 
 def question(packet):
     _, payload, _, _, _ = judge_payload(packet, "practice")
+    payload = dict(payload, sources=share_repeats(payload["sources"]))
     return "\n".join([
         "# 지시", SYSTEM,
         "# 답 형식", "아래 형식에 맞는 JSON 하나만 답 파일에 쓰세요. 다른 글은 넣지 마세요.",
         encode(ReferencedResponse.model_json_schema()),
-        "# 평가 입력", '줄바꿈이 있는 긴 글은 """ 사이에 원문 그대로 적었습니다.', readable(payload), ""])
+        "# 평가 입력", '줄바꿈이 있는 긴 글은 """ 사이에 원문 그대로 적었습니다.', SAME_NOTE, readable(payload), ""])
 
 
 def export(packets, questions, packet_store):

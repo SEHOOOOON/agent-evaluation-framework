@@ -11,6 +11,7 @@ from eval_harness import p1_recorded
 from eval_harness.execution_observations import COMPLETE, OBSERVED, VERSION, compare, matches
 from eval_harness.full_flow import FlowSpec, selected_files
 from eval_harness.openai_judge import preview, scan_payload
+from eval_harness.p1_plan_rebuild import retry_failed
 from eval_harness.v2_recorded import digest
 
 RUN = "RUN-20300101-000000-T00001"
@@ -95,7 +96,7 @@ def saved_run(tmp_path, *, tcs=(TC,), log=None):
         folder.mkdir(parents=True)
         a = check("ER-1", "map:card.setTemp:1", 24)
         (folder / "trial-stdout.txt").write_text(log or log_of([(a, 24, True)], tc), encoding="utf-8")
-        (folder / "test_x.py").write_text(f"HELPER = 1\nRESTORABLE = {{}}\n# {tc}\n", encoding="utf-8")
+        (folder / "test_x.py").write_text(f"HELPER = 1\nRESTORABLE = {{}}\n# {tc}\n", encoding="utf-8", newline="\n")
         cases.append(dict(tc_id=tc, expected_results=[dict(result_id="ER-1")], note=None))
         base = f"agent3_candidates/{tc}/evidence/{tc}/"
         log_name, trace = base + "trial-stdout.txt", base + "trial-trace.zip"
@@ -248,3 +249,13 @@ def test_real_saved_run_reads_without_ai(tmp_path):
                               tmp_path / "work", target_commit="57f2eaffcd815b4576b1156d8e8f53045be63bc2")
     assert set(result["plan_match"].values()) <= {"IDENTICAL", "TC_PART_IDENTICAL"}
     assert verdicts(result) == {"A3-03": "PASS", "A4-01": "PASS", "A4-03": "REVIEW", "E04": "REVIEW"}
+
+
+def test_only_failed_plans_are_built_again():
+    built = [dict(tc_id="A", plan=1), dict(tc_id="B", error="Error")]
+    calls = []
+    def build(case):
+        calls.append(case["tc_id"])
+        return dict(tc_id=case["tc_id"], plan=2)
+    assert retry_failed(built, [dict(tc_id="A"), dict(tc_id="B")], build) == [built[0], dict(tc_id="B", plan=2)]
+    assert calls == ["B"]
