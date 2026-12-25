@@ -2,8 +2,6 @@
  "run_id": "RUN-20261223-205500-A10001",
  "note": "연습 채점. 공식 점수와 평균에 섞지 않음",
  "not_scored": [
-  "A2",
-  "A2(틀리게 바꾼 사본)",
   "A3-1",
   "A3-2"
  ],
@@ -1651,6 +1649,197 @@
     "unevaluated": 0,
     "total": 4,
     "violations": []
+   }
+  },
+  "A2": {
+   "kind": "PRACTICE",
+   "official": false,
+   "judge": "연습(Claude Code)",
+   "version": "practice-0.2",
+   "rubric_version": "role-rubric-2.8",
+   "agent_id": "A2",
+   "packet_sha256": "d7e6c24423f56e1b1fdc41a0de2dca10a94fafb229228cfc4a2af5d3839ef775",
+   "judgments": [
+    {
+     "criterion_id": "C01",
+     "verdict": "REVIEW",
+     "reason": "확인 대기: 사람 확인 7개에 답하기 전이라 TC별 까닭과 근거를 적지 않음",
+     "evidence": []
+    },
+    {
+     "criterion_id": "C02",
+     "verdict": "NOT_APPLICABLE",
+     "reason": "확인 대기: 사람 확인 7개에 답하기 전이라 TC별 까닭과 근거를 적지 않음",
+     "evidence": []
+    },
+    {
+     "criterion_id": "A2-01",
+     "verdict": "REVIEW",
+     "reason": "확인 대기: 사람 확인 7개에 답하기 전이라 TC별 까닭과 근거를 적지 않음",
+     "evidence": []
+    },
+    {
+     "criterion_id": "TC-R01",
+     "verdict": "PASS",
+     "reason": "확인 대기: 사람 확인 7개에 답하기 전이라 TC별 까닭과 근거를 적지 않음",
+     "evidence": [],
+     "score": 5
+    },
+    {
+     "criterion_id": "TC-R02",
+     "verdict": "PASS",
+     "reason": "확인 대기: 사람 확인 7개에 답하기 전이라 TC별 까닭과 근거를 적지 않음",
+     "evidence": [],
+     "score": 4
+    },
+    {
+     "criterion_id": "TC-R03",
+     "verdict": "PASS",
+     "reason": "확인 대기: 사람 확인 7개에 답하기 전이라 TC별 까닭과 근거를 적지 않음",
+     "evidence": [],
+     "score": 4
+    },
+    {
+     "criterion_id": "TC-R04",
+     "verdict": "PASS",
+     "reason": "확인 대기: 사람 확인 7개에 답하기 전이라 TC별 까닭과 근거를 적지 않음",
+     "evidence": [],
+     "score": 4
+    },
+    {
+     "criterion_id": "TC-R05",
+     "verdict": "REVIEW",
+     "reason": "확인 대기: 사람 확인 7개에 답하기 전이라 TC별 까닭과 근거를 적지 않음",
+     "evidence": []
+    },
+    {
+     "criterion_id": "TC-R06",
+     "verdict": "PASS",
+     "reason": "확인 대기: 사람 확인 7개에 답하기 전이라 TC별 까닭과 근거를 적지 않음",
+     "evidence": [],
+     "score": 5
+    },
+    {
+     "criterion_id": "TC-R07",
+     "verdict": "FAIL",
+     "reason": "확인 대기: 사람 확인 7개에 답하기 전이라 TC별 까닭과 근거를 적지 않음",
+     "evidence": [],
+     "score": 3
+    }
+   ],
+   "status": "COMPLETED",
+   "limitations": [
+    "기존 TC 카탈로그와 TC-V2-005의 상세 명세가 없어 재사용의 적절성과 핵심 인수 조건의 충족을 확정하지 못했다.",
+    "요청과 SRS의 실행 당시 저장 해시가 없어 같은 버전인지 확인하지 못했다.",
+    "TC 설계 명세만 평가했으며 시험 코드, 실제 실행 결과, 실제 복원 성공 여부는 판단하지 않았다."
+   ],
+   "scoring": {
+    "score_100": 83.3,
+    "average_5": 4.17,
+    "evaluated": 6,
+    "not_applicable": 1,
+    "unevaluated": 3,
+    "total": 10,
+    "violations": [
+     "TC-R07"
+    ]
+   }
+  },
+  "A2(틀리게 바꾼 사본)": {
+   "kind": "PRACTICE",
+   "official": false,
+   "judge": "연습(Claude Code)",
+   "version": "practice-0.2",
+   "rubric_version": "role-rubric-2.8",
+   "agent_id": "A2",
+   "packet_sha256": "9f2a35f49e42766d2ade9f9438a21bad8743ed4a48f0dfc738e17385293d5152",
+   "judgments": [
+    {
+     "criterion_id": "C01",
+     "verdict": "REVIEW",
+     "reason": "확인 대기: 사람 확인 7개에 답하기 전이라 TC별 까닭과 근거를 적지 않음",
+     "evidence": []
+    },
+    {
+     "criterion_id": "C02",
+     "verdict": "NOT_APPLICABLE",
+     "reason": "확인 대기: 사람 확인 7개에 답하기 전이라 TC별 까닭과 근거를 적지 않음",
+     "evidence": []
+    },
+    {
+     "criterion_id": "A2-01",
+     "verdict": "REVIEW",
+     "reason": "확인 대기: 사람 확인 7개에 답하기 전이라 TC별 까닭과 근거를 적지 않음",
+     "evidence": []
+    },
+    {
+     "criterion_id": "TC-R01",
+     "verdict": "PASS",
+     "reason": "확인 대기: 사람 확인 7개에 답하기 전이라 TC별 까닭과 근거를 적지 않음",
+     "evidence": [],
+     "score": 5
+    },
+    {
+     "criterion_id": "TC-R02",
+     "verdict": "PASS",
+     "reason": "확인 대기: 사람 확인 7개에 답하기 전이라 TC별 까닭과 근거를 적지 않음",
+     "evidence": [],
+     "score": 5
+    },
+    {
+     "criterion_id": "TC-R03",
+     "verdict": "PASS",
+     "reason": "확인 대기: 사람 확인 7개에 답하기 전이라 TC별 까닭과 근거를 적지 않음",
+     "evidence": [],
+     "score": 4
+    },
+    {
+     "criterion_id": "TC-R04",
+     "verdict": "PASS",
+     "reason": "확인 대기: 사람 확인 7개에 답하기 전이라 TC별 까닭과 근거를 적지 않음",
+     "evidence": [],
+     "score": 4
+    },
+    {
+     "criterion_id": "TC-R05",
+     "verdict": "FAIL",
+     "reason": "TC-CAND-008: 일괄 끄기 뒤 오류 코드 CH05가 유지되는지 확인하지 않음 (일부러 바꾼 것 2번. 다른 지적은 확인 대기)",
+     "evidence": [],
+     "score": 3
+    },
+    {
+     "criterion_id": "TC-R06",
+     "verdict": "FAIL",
+     "reason": "TC-CAND-002: ER-032·033이 2번 장비 설정 온도를 24가 아닌 26으로 기대함 (일부러 바꾼 것 1번)",
+     "evidence": [],
+     "score": 3
+    },
+    {
+     "criterion_id": "TC-R07",
+     "verdict": "FAIL",
+     "reason": "TC-CAND-011: 복원 조작, 복원 절차, 복원 확인이 모두 없음 (일부러 바꾼 것 3번. 다른 지적은 확인 대기)",
+     "evidence": [],
+     "score": 2
+    }
+   ],
+   "status": "COMPLETED",
+   "limitations": [
+    "기존 TC 카탈로그 원문이 없어 TC-V2-005의 실제 내용과 중복 여부를 대조하지 못했다.",
+    "요청·SRS의 실행 당시 저장 해시와 모델 요청 기록이 없어 입력 버전의 동일성을 확인하지 못했다.",
+    "TC 설계 명세만 평가했으며 자동화 코드, 실제 실행 결과, 복원 성공 여부는 판단하지 않았다."
+   ],
+   "scoring": {
+    "score_100": 74.3,
+    "average_5": 3.71,
+    "evaluated": 7,
+    "not_applicable": 1,
+    "unevaluated": 2,
+    "total": 10,
+    "violations": [
+     "TC-R05",
+     "TC-R06",
+     "TC-R07"
+    ]
    }
   }
  }
