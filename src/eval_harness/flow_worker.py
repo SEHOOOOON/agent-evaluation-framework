@@ -185,7 +185,7 @@ def execute_trial(work: Path, config: dict, *, client=None):
     write(work / "runtime_input_preflight.json", {"status": "READY"})
     if client is None:
         if config.get("practice_folder"):
-            client = FileClient(config["practice_folder"], config["trial_timeout_seconds"])
+            client = FileClient(config["practice_folder"], config["trial_timeout_seconds"], config.get("practice_resume"))
         elif not key:
             raise ValueError("API key unavailable")
         else:

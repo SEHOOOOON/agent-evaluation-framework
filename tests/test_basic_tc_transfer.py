@@ -1,5 +1,6 @@
 """Saved baseline metadata is passed through, not promoted to execution proof."""
 import json
+from hashlib import sha256
 import pytest
 from eval_harness.full_flow import collect_packets, FlowSpec
 from eval_harness.v2_recorded import digest
@@ -114,3 +115,15 @@ def test_native_baseline_details_preserved_without_historical_backfill(tmp_path,
         assert entry['content']==snapshot
         assert ('baseline_details' in entry['content']) == has_details
         assert '성공 증거가 아님' in entry['scope']
+
+
+def test_approved_tc_is_sent_as_agent2_saw_it_and_the_full_record_stays_local():
+    from eval_harness.full_flow import catalog_evidence
+    raw = json.dumps({'test_case': {'execution_spec': 'x' * 500}})
+    entry = {'tc_id': 'TC-V2-001', 'reuse_context_json': '{"steps":["켬"]}', 'test_case_json': raw}
+    original = {'approved_assets': [dict(entry), {'tc_id': 'TC-OLD', 'test_case_json': raw}]}
+    projected, omissions = catalog_evidence(original)
+    assert projected['approved_assets'][0] == {k: v for k, v in entry.items() if k != 'test_case_json'}
+    assert projected['approved_assets'][1]['test_case_json'] == raw  # nothing else describes this one
+    assert [o['source_test_case_json_sha256'] for o in omissions] == [sha256(raw.encode()).hexdigest()]
+    assert original['approved_assets'][0] == entry

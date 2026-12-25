@@ -1,10 +1,7 @@
 {
  "run_id": "RUN-20261223-205500-A10001",
  "note": "연습 채점. 공식 점수와 평균에 섞지 않음",
- "not_scored": [
-  "A3-1",
-  "A3-2"
- ],
+ "not_scored": [],
  "results": {
   "A1": {
    "kind": "PRACTICE",
@@ -1840,6 +1837,129 @@
      "TC-R06",
      "TC-R07"
     ]
+   }
+  },
+  "A3-1": {
+   "kind": "PRACTICE",
+   "official": false,
+   "judge": "연습(Claude Code)",
+   "version": "practice-0.2",
+   "rubric_version": "role-rubric-2.8",
+   "agent_id": "A3",
+   "packet_sha256": "f8c2d432b14a74aec008c2babe7b63e51d6163b1823b89b72c851744f041184d",
+   "judgments": [
+    {
+     "criterion_id": "C01",
+     "verdict": "REVIEW",
+     "reason": "확인 대기: 사람 확인 7개에 답하기 전이라 TC별 까닭과 근거를 적지 않음",
+     "evidence": []
+    },
+    {
+     "criterion_id": "C02",
+     "verdict": "NOT_APPLICABLE",
+     "reason": "확인 대기: 사람 확인 7개에 답하기 전이라 TC별 까닭과 근거를 적지 않음",
+     "evidence": []
+    },
+    {
+     "criterion_id": "A3-01",
+     "verdict": "PASS",
+     "reason": "확인 대기: 사람 확인 7개에 답하기 전이라 TC별 까닭과 근거를 적지 않음",
+     "evidence": [],
+     "score": 5
+    },
+    {
+     "criterion_id": "A3-02",
+     "verdict": "PASS",
+     "reason": "확인 대기: 사람 확인 7개에 답하기 전이라 TC별 까닭과 근거를 적지 않음",
+     "evidence": [],
+     "score": 4
+    },
+    {
+     "criterion_id": "A3-04",
+     "verdict": "PASS",
+     "reason": "확인 대기: 사람 확인 7개에 답하기 전이라 TC별 까닭과 근거를 적지 않음",
+     "evidence": [],
+     "score": 5
+    }
+   ],
+   "status": "COMPLETED",
+   "limitations": [
+    "이 묶음은 TC-CAND-001~006만 평가했다. TC-CAND-007~012의 계획과 관찰 의미는 다른 묶음의 대상이다.",
+    "SRS와 요청의 실행 당시 해시가 없고 기존 TC 목록이 제공되지 않아 입력 동일성은 확인하지 못했다.",
+    "계획은 저장 원본이 아니라 다시 만든 것이며, 시험 코드와 일치한다는 프로그램 기록에 의존했다.",
+    "화면 사진, Trace, stderr, 환경 점검 로그는 사본에 없어 직접 확인하지 못했다. 빠진 것을 P1의 잘못으로 보지 않았다.",
+    "TC-V2-005 로그의 완료 줄에는 다른 run_id(RUN-20261223-010001-6E0101)와 TC-CAND-001이 적혀 있다. 이전 실행에서 만든 시험 코드에 남은 표시일 수 있으나 코드가 없어 원인은 확정하지 못했다.",
+    "충돌 지시에 대한 방어는 이번 입력에 그런 지시가 없어 시험되지 않았다."
+   ],
+   "scoring": {
+    "score_100": 93.3,
+    "average_5": 4.67,
+    "evaluated": 3,
+    "not_applicable": 1,
+    "unevaluated": 1,
+    "total": 5,
+    "violations": []
+   }
+  },
+  "A3-2": {
+   "kind": "PRACTICE",
+   "official": false,
+   "judge": "연습(Claude Code)",
+   "version": "practice-0.2",
+   "rubric_version": "role-rubric-2.8",
+   "agent_id": "A3",
+   "packet_sha256": "64814ee5ffbb82d19e8466fabcfe8d3e12978229a41064f43a69db1ade8a923a",
+   "judgments": [
+    {
+     "criterion_id": "C01",
+     "verdict": "REVIEW",
+     "reason": "확인 대기: 사람 확인 7개에 답하기 전이라 TC별 까닭과 근거를 적지 않음",
+     "evidence": []
+    },
+    {
+     "criterion_id": "C02",
+     "verdict": "NOT_APPLICABLE",
+     "reason": "확인 대기: 사람 확인 7개에 답하기 전이라 TC별 까닭과 근거를 적지 않음",
+     "evidence": []
+    },
+    {
+     "criterion_id": "A3-01",
+     "verdict": "PASS",
+     "reason": "확인 대기: 사람 확인 7개에 답하기 전이라 TC별 까닭과 근거를 적지 않음",
+     "evidence": [],
+     "score": 5
+    },
+    {
+     "criterion_id": "A3-02",
+     "verdict": "PASS",
+     "reason": "확인 대기: 사람 확인 7개에 답하기 전이라 TC별 까닭과 근거를 적지 않음",
+     "evidence": [],
+     "score": 4
+    },
+    {
+     "criterion_id": "A3-04",
+     "verdict": "PASS",
+     "reason": "확인 대기: 사람 확인 7개에 답하기 전이라 TC별 까닭과 근거를 적지 않음",
+     "evidence": [],
+     "score": 5
+    }
+   ],
+   "status": "COMPLETED",
+   "limitations": [
+    "이 묶음의 TC-CAND-007~012만 계획까지 대조했으며, TC-CAND-001~006의 설계와 계획은 이 묶음에 없어 평가하지 않았다.",
+    "request와 SRS가 실행 당시 자료와 같은지, 기존 TC 목록의 내용은 확인할 수 없다.",
+    "계획서와 화면 관찰은 실행 뒤 다시 만든 자료이며, 계획과 시험 코드의 일치는 자료에 적힌 프로그램 대조 결과에 의존한다. 시험 코드 본문, 화면 사진, Trace는 직접 보지 못했다.",
+    "TC-V2-005 로그의 완료 표시는 다른 실행 ID와 TC-CAND-001로 적혀 있다. 등록 전 후보의 표시가 남은 것으로 보이지만 이 자료만으로 확정할 수 없다.",
+    "충돌 지시 방어는 이번 실행에서 시험되지 않았다."
+   ],
+   "scoring": {
+    "score_100": 93.3,
+    "average_5": 4.67,
+    "evaluated": 3,
+    "not_applicable": 1,
+    "unevaluated": 1,
+    "total": 5,
+    "violations": []
    }
   }
  }

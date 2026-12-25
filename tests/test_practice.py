@@ -258,3 +258,26 @@ def test_wrong_p1_answer_waits_for_a_corrected_file(tmp_path):
     assert response.output_parsed.n == 3 and response.usage is None
     with pytest.raises(TimeoutError):
         practice.ask(tmp_path / "none", "질문", json.loads, 0)
+
+
+def test_resume_reuses_only_accepted_answers_to_identical_questions(tmp_path):
+    from pydantic import BaseModel
+
+    class Out(BaseModel):
+        n: int
+    old = tmp_path / "old/trial-1"
+    (old / "p1-001").mkdir(parents=True)
+    (old / "p1-001/answer.json").write_text('{"n":7}', encoding="utf-8")
+    question = [dict(role="user", content="같은 질문")]
+    text = "\n".join(["# 답 형식", "아래 형식에 맞는 JSON 하나만 답 파일에 쓰세요. 다른 글은 넣지 마세요.",
+                      practice.readable(Out.model_json_schema()), "# user", "같은 질문"]) + "\n"
+    (old / "p1-001/question.md").write_text(text, encoding="utf-8")
+    call = lambda name, content: practice.FileClient(tmp_path / name, 1, tmp_path / "old").parse(
+        text_format=Out, input=content)
+    with pytest.raises(TimeoutError):
+        call("not-accepted", question)
+    (old / "p1-001/accepted.txt").write_text("ok", encoding="utf-8")
+    assert call("same", question).output_parsed.n == 7
+    assert (tmp_path / "same/p1-001/reused.txt").read_text(encoding="utf-8") == "p1-001"
+    with pytest.raises(TimeoutError):
+        call("other", [dict(role="user", content="다른 질문")])

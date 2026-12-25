@@ -139,17 +139,19 @@ def lowest(parts):
     return [min(items, key=lambda j: (order[j["verdict"]], j.get("score", 0))) for items in rows.values()]
 
 
-def ask(folder, text, accept, timeout, stop=None):
+def ask(folder, text, accept, timeout, stop=None, answer=None):
     """Write one question and wait until ``accept`` takes the answer file. Answers are never repaired."""
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=False)
+    if answer is not None:
+        (folder / "answer.json").write_text(answer, encoding="utf-8", newline="\n")
     part = folder / "question.part"
     part.write_text(text, encoding="utf-8", newline="\n")
     part.rename(folder / "question.md")
-    answer, refused, deadline = folder / "answer.json", None, time.monotonic() + timeout
+    path, refused, deadline = folder / "answer.json", None, time.monotonic() + timeout
     while time.monotonic() < deadline and not (stop and stop.is_set()):
         try:
-            content = answer.read_text(encoding="utf-8")
+            content = path.read_text(encoding="utf-8")
             if content != refused:
                 try:
                     accepted = accept(content)
@@ -167,8 +169,11 @@ def ask(folder, text, accept, timeout, stop=None):
 class FileClient:
     """Stands in for the model SDK inside P1: each request becomes a question file."""
 
-    def __init__(self, folder, timeout):
+    def __init__(self, folder, timeout, resume=None):
         self.folder, self.timeout, self.count, self.responses = Path(folder), timeout, 0, self
+        # An interrupted flow can go on: only an identical question reuses its accepted answer.
+        self.answered = {p.read_text(encoding="utf-8"): p.parent for p in Path(resume).glob("*/p1-*/question.md")
+                         if (p.parent / "accepted.txt").is_file()} if resume else {}
 
     def parse(self, *, text_format, input, **_):
         self.count += 1
@@ -183,8 +188,12 @@ class FileClient:
             except ValueError:
                 pass
             parts += [f"# {message['role']}", content]
-        parsed = ask(self.folder / f"p1-{self.count:03d}", "\n".join(parts) + "\n",
-                     text_format.model_validate_json, self.timeout)
+        text, folder = "\n".join(parts) + "\n", self.folder / f"p1-{self.count:03d}"
+        earlier = self.answered.get(text)
+        parsed = ask(folder, text, text_format.model_validate_json, self.timeout,
+                     answer=(earlier / "answer.json").read_text(encoding="utf-8") if earlier else None)
+        if earlier:
+            (folder / "reused.txt").write_text(earlier.name, encoding="utf-8")
         # Usage is unknown here, so it stays empty instead of zero.
         return SimpleNamespace(id=f"practice_{uuid4().hex}", status="completed", output_parsed=parsed, usage=None)
 

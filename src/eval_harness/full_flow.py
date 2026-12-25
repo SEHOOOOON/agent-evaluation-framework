@@ -455,6 +455,15 @@ def catalog_evidence(snapshot):
     for index, entry in enumerate(projected.get("approved_assets", [])):
         if not isinstance(entry, dict) or not isinstance(entry.get("test_case_json"), str):
             continue
+        if entry.get("reuse_context_json"):
+            # P1 showed Agent 2 exactly this projection (preparation, steps, expected results,
+            # restoration) for every approved TC. The full registration record repeats it with
+            # automation bindings and grew to 0.8 MB for 35 TCs (FLOW-20261225-054721-2a645a).
+            original = entry.pop("test_case_json")
+            omissions.append({"path": f"approved_assets/{index}/test_case_json",
+                              "reason": "LOCAL_ONLY_AGENT2_SAW_REUSE_CONTEXT_JSON",
+                              "source_test_case_json_sha256": sha256(original.encode("utf-8")).hexdigest()})
+            continue
         try:
             document = json.loads(entry["test_case_json"], object_pairs_hook=_unique_json_fields)
         except ValueError:
@@ -1335,7 +1344,7 @@ def judge_early(run, work, spec, plan, submit, finished):
 
 
 def run_flow(target, spec, config_root, output_root, approval_sha256, *, worker=None, judge=None,
-             keep_workspace=False):
+             keep_workspace=False, resume=None):
     info = make_preview(target, spec, config_root)
     if info["approval_sha256"] != approval_sha256:
         raise ValueError("Execution requires approval bound to this exact preview")
@@ -1345,6 +1354,8 @@ def run_flow(target, spec, config_root, output_root, approval_sha256, *, worker=
         raise ValueError("Output and target must not overlap")
     if (worker is None) != (judge is None):
         raise ValueError("Test execution requires both injected worker and judge")
+    if resume is not None and not spec.practice:
+        raise ValueError("Only a practice flow can reuse earlier answers")
     test_mode = worker is not None
     if not test_mode and not spec.practice:
         clean_environment(include_key=True)
@@ -1400,7 +1411,8 @@ def run_flow(target, spec, config_root, output_root, approval_sha256, *, worker=
             write(root / "result.json", result)
             if spec.practice and not test_mode:
                 desk = root / "practice" / f"trial-{index + 1}"
-                config["practice_folder"] = str(desk)
+                config.update(practice_folder=str(desk),
+                              practice_resume=str(Path(resume).resolve() / "practice") if resume else None)
                 pool = ThreadPoolExecutor(len(ROLES) + 1)
                 def submit(role, packet, desk=desk, pool=pool, stop=stop, trial=index + 1):
                     return pool.submit(practice.evaluate, packet, root / f"trial-{trial}" / role,
@@ -1435,6 +1447,8 @@ def run_flow(target, spec, config_root, output_root, approval_sha256, *, worker=
             row["waiting_for_user"] = waiting_user_notice(run, outcome)
             row["status"] = outcome["status"]
             row["generation_attempts"] = len(attempts)
+            if pool:
+                row["reused_practice_answers"] = sorted(p.parent.name for p in desk.glob("p1-*/reused.txt"))
             row["generation_http_attempts"] = len(ledger.get("http_requests", []))
             row["generation_responses_received"] = sum(a.get("status") == "RECEIVED" for a in attempts)
             source_ok = runtime_unchanged(target, plan["runtime_hashes"])

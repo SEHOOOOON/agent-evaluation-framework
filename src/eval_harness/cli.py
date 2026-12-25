@@ -29,6 +29,7 @@ def parser() -> argparse.ArgumentParser:
     flow.add_argument("--output", type=Path, default=DEFAULT_RUNS_ROOT)
     flow.add_argument("--execute", action="store_true")
     flow.add_argument("--approval-sha256")
+    flow.add_argument("--resume", type=Path, help="연습 실행 전용. 끊긴 FLOW 폴더에서 질문이 똑같은 P1 답만 다시 씁니다.")
 
     run = commands.add_parser("run", help="저장 산출물 기반 Evaluator 검증을 실행합니다.")
     run.add_argument("--project1-root", type=Path, default=DEFAULT_PROJECT1_ROOT)
@@ -149,7 +150,8 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             if not args.approval_sha256:
                 raise ValueError("Exact preview approval required")
-            out = run_flow(args.target, spec, args.spec.resolve().parent, args.output, args.approval_sha256)
+            out = run_flow(args.target, spec, args.spec.resolve().parent, args.output, args.approval_sha256,
+                           resume=args.resume)
             result = json.loads((out / "result.json").read_text(encoding="utf-8"))
             print(json.dumps({"output": str(out), "status": result["status"],
                               "quality_assessment": result.get("quality_assessment", "REVIEW_REQUIRED")}, ensure_ascii=False))
