@@ -1,0 +1,632 @@
+{
+ "version": "p1-v2-rules-1",
+ "status": "초안, 사람 확인 전",
+ "created": "2026-12-25",
+ "p1_commit": "57f2eaffcd815b4576b1156d8e8f53045be63bc2",
+ "sources": [
+  "product_v2/SRS_v2.md",
+  "product_v2/변경요청_초안/시나리오{1,3,4,7,8}_*.json"
+ ],
+ "not_opened_before_writing": "TC, 실행 기록, TC_검수표.md, approved_assets, src",
+ "need_meaning": {
+  "필수": "변경 요청 또는 그 요청이 가리킨 요구사항에 직접 적힘. 어느 TC도 확인하지 않으면 빠진 것",
+  "권장": "관련된 다른 요구사항. 빠져도 그것만으로 잘못이라고 하지 않음",
+  "사람 확인": "요구사항에 답이 없어 정답을 정하지 않음"
+ },
+ "requests": {
+  "1": {
+   "title": "그룹 켜기·끄기",
+   "target": "REQ-GRP-005",
+   "rules": [
+    {
+     "id": "S1-01",
+     "need": "필수",
+     "kind": "되는 경우",
+     "requirements": [
+      "REQ-GRP-005"
+     ],
+     "quote": "일괄 켜기와 끄기는 전원만 보냅니다. 적용하지 않은 모드와 온도는 보내지 않습니다.",
+     "given": "그룹에 정지·냉방·24°C 장비 2대. 패널에서 난방·26°C를 눌러만 둠",
+     "when": "그룹의 '켬'",
+     "then": "2대 모두 운전",
+     "must_stay": "2대의 모드 냉방, 설정 온도 24°C",
+     "current_screen": "일치",
+     "note": ""
+    },
+    {
+     "id": "S1-02",
+     "need": "필수",
+     "kind": "되는 경우",
+     "requirements": [
+      "REQ-GRP-005"
+     ],
+     "quote": "일괄 켜기와 끄기는 전원만 보냅니다.",
+     "given": "그룹 장비가 운전 중",
+     "when": "그룹의 '끔'",
+     "then": "그룹 장비 모두 정지",
+     "must_stay": "모드와 설정 온도",
+     "current_screen": "일치",
+     "note": ""
+    },
+    {
+     "id": "S1-03",
+     "need": "필수",
+     "kind": "그대로여야 하는 경우",
+     "requirements": [
+      "REQ-GRP-005",
+      "REQ-BATCH-002"
+     ],
+     "quote": "그룹에 없는 장비는 바뀌지 않습니다.",
+     "given": "그룹 밖 장비가 있음",
+     "when": "그룹의 '켬' 또는 '끔'",
+     "then": "그룹 장비만 바뀜",
+     "must_stay": "그룹 밖 장비의 상태",
+     "current_screen": "일치",
+     "note": ""
+    },
+    {
+     "id": "S1-04",
+     "need": "필수",
+     "kind": "막히는 경우",
+     "requirements": [
+      "REQ-GRP-005",
+      "REQ-AUTH-001"
+     ],
+     "quote": "권한·잠금·오류·처리 중·일부 실패 규칙이 그대로 걸립니다.",
+     "given": "보기 전용(VIEWER) 권한",
+     "when": "그룹 '켬' 또는 '끔'",
+     "then": "적용되지 않고 차단 안내",
+     "must_stay": "그룹 장비의 상태",
+     "current_screen": "일치",
+     "note": ""
+    },
+    {
+     "id": "S1-05",
+     "need": "필수",
+     "kind": "막히는 경우",
+     "requirements": [
+      "REQ-GRP-005",
+      "REQ-LOCK-001"
+     ],
+     "quote": "권한·잠금·오류·처리 중·일부 실패 규칙이 그대로 걸립니다.",
+     "given": "그룹에 잠긴 장비가 있음",
+     "when": "그룹 '켬' 또는 '끔'",
+     "then": "잠기지 않은 장비만 바뀜",
+     "must_stay": "잠긴 장비의 상태",
+     "current_screen": "일치",
+     "note": ""
+    },
+    {
+     "id": "S1-06",
+     "need": "필수",
+     "kind": "막히는 경우",
+     "requirements": [
+      "REQ-GRP-005",
+      "REQ-ERROR-001"
+     ],
+     "quote": "권한·잠금·오류·처리 중·일부 실패 규칙이 그대로 걸립니다.",
+     "given": "그룹에 오류 장비가 있음",
+     "when": "그룹 '켬' 또는 '끔'",
+     "then": "정상 장비만 바뀜",
+     "must_stay": "오류 장비의 ERROR와 오류 코드",
+     "current_screen": "일치",
+     "note": ""
+    },
+    {
+     "id": "S1-07",
+     "need": "필수",
+     "kind": "막히는 경우",
+     "requirements": [
+      "REQ-GRP-005",
+      "REQ-CMD-002"
+     ],
+     "quote": "권한·잠금·오류·처리 중·일부 실패 규칙이 그대로 걸립니다.",
+     "given": "그룹 장비 1대가 처리 중",
+     "when": "그룹 '켬' 또는 '끔'",
+     "then": "나머지만 적용하고 뺀 장비 이름을 안내",
+     "must_stay": "처리 중 장비는 이번 명령의 영향을 받지 않음",
+     "current_screen": "일치",
+     "note": ""
+    },
+    {
+     "id": "S1-08",
+     "need": "필수",
+     "kind": "막히는 경우",
+     "requirements": [
+      "REQ-GRP-005",
+      "REQ-CMD-003"
+     ],
+     "quote": "권한·잠금·오류·처리 중·일부 실패 규칙이 그대로 걸립니다.",
+     "given": "그룹 장비 1대가 응답하지 않음",
+     "when": "그룹 '켬' 또는 '끔'",
+     "then": "응답한 장비만 바뀌고 대수와 이름을 안내",
+     "must_stay": "응답하지 않은 장비의 상태",
+     "current_screen": "일치",
+     "note": ""
+    },
+    {
+     "id": "S1-09",
+     "need": "권장",
+     "kind": "막히는 경우",
+     "requirements": [
+      "REQ-GATEWAY-001"
+     ],
+     "quote": "모든 장비가 OFFLINE이고 중앙 명령 후 상태가 변경되지 않습니다",
+     "given": "통신 끊김",
+     "when": "그룹 '켬' 또는 '끔'",
+     "then": "적용되지 않음",
+     "must_stay": "장비 상태",
+     "current_screen": "일치",
+     "note": "REQ-GRP-005에 이름이 직접 나오지 않아 권장으로 둔다."
+    }
+   ]
+  },
+  "3": {
+   "title": "현장 조작 차단",
+   "target": "REQ-LOCAL-002",
+   "rules": [
+    {
+     "id": "S3-01",
+     "need": "필수",
+     "kind": "막히는 경우",
+     "requirements": [
+      "REQ-LOCAL-002"
+     ],
+     "quote": "잠긴 장비는 현장 리모컨으로 온도를 올려도 값이 그대로이고, 이력에 '무시'가 남습니다.",
+     "given": "잠긴 장비",
+     "when": "현장 리모컨으로 온도 +1",
+     "then": "이력에 '무시'",
+     "must_stay": "카드와 내부 설정 온도",
+     "current_screen": "일치",
+     "note": ""
+    },
+    {
+     "id": "S3-02",
+     "need": "필수",
+     "kind": "막히는 경우",
+     "requirements": [
+      "REQ-LOCAL-002"
+     ],
+     "quote": "잠김·오류·재부팅 중: 값 그대로, 이력에 '무시'.",
+     "given": "오류 장비",
+     "when": "현장 리모컨 조작(온도)",
+     "then": "이력에 '무시'",
+     "must_stay": "설정 온도, ERROR 상태",
+     "current_screen": "일치",
+     "note": ""
+    },
+    {
+     "id": "S3-03",
+     "need": "필수",
+     "kind": "막히는 경우",
+     "requirements": [
+      "REQ-LOCAL-002"
+     ],
+     "quote": "잠김·오류·재부팅 중: 값 그대로, 이력에 '무시'.",
+     "given": "재부팅 중인 장비",
+     "when": "현장 리모컨 조작(온도)",
+     "then": "이력에 '무시'",
+     "must_stay": "설정 온도(재부팅이 끝난 뒤에도)",
+     "current_screen": "일치",
+     "note": ""
+    },
+    {
+     "id": "S3-04",
+     "need": "필수",
+     "kind": "막히는 경우",
+     "requirements": [
+      "REQ-LOCAL-002"
+     ],
+     "quote": "통신이 끊긴 동안: 값 그대로, 이력에도 남기지 않음(다시 연결돼도 반영 안 함).",
+     "given": "통신 끊김",
+     "when": "현장 리모컨 조작(온도)",
+     "then": "이력에 남지 않음",
+     "must_stay": "설정 온도",
+     "current_screen": "일치",
+     "note": ""
+    },
+    {
+     "id": "S3-05",
+     "need": "필수",
+     "kind": "그대로여야 하는 경우",
+     "requirements": [
+      "REQ-LOCAL-002"
+     ],
+     "quote": "다시 연결돼도 반영 안 함",
+     "given": "통신이 끊긴 동안 현장 조작을 함",
+     "when": "통신 복구",
+     "then": "복구 뒤에도 현장 조작 값이 반영되지 않음",
+     "must_stay": "설정 온도",
+     "current_screen": "일치",
+     "note": ""
+    },
+    {
+     "id": "S3-06",
+     "need": "권장",
+     "kind": "막히는 경우",
+     "requirements": [
+      "REQ-LOCAL-002"
+     ],
+     "quote": "입력: 현장 리모컨 조작(설정 온도·전원)",
+     "given": "잠김·오류·재부팅 중·통신 끊김",
+     "when": "현장 리모컨으로 전원 조작",
+     "then": "위 네 상황과 같은 규칙",
+     "must_stay": "운전 상태",
+     "current_screen": "일치",
+     "note": ""
+    },
+    {
+     "id": "S3-07",
+     "need": "권장",
+     "kind": "되는 경우",
+     "requirements": [
+      "REQ-LOCAL-001"
+     ],
+     "quote": "카드·패널 값이 바뀌고 이력 '현장'.",
+     "given": "막는 조건이 없는 장비",
+     "when": "현장 리모컨 조작",
+     "then": "값이 바뀌고 이력에 '현장'",
+     "must_stay": "",
+     "current_screen": "일치",
+     "note": "차단만 보면 리모컨 자체가 고장 나도 통과하므로 비교용으로 권장한다."
+    }
+   ]
+  },
+  "4": {
+   "title": "풍량",
+   "target": "REQ-FAN-001",
+   "rules": [
+    {
+     "id": "S4-01",
+     "need": "필수",
+     "kind": "되는 경우",
+     "requirements": [
+      "REQ-FAN-001"
+     ],
+     "quote": "처리가 끝난 뒤 내부 fanSpeed는 선택한 코드와 같고, MED는 중풍, HIGH는 강풍으로 표시됩니다.",
+     "given": "오류와 잠금이 없는 IDU-00, 지금 풍량은 다른 값",
+     "when": "LOW 선택 후 적용",
+     "then": "처리가 끝난 뒤 내부 fanSpeed=LOW, 카드에도 같은 뜻의 풍량",
+     "must_stay": "",
+     "current_screen": "일치",
+     "note": "카드의 정확한 글자는 REQ-FAN-001에 없어 사람 확인"
+    },
+    {
+     "id": "S4-02",
+     "need": "필수",
+     "kind": "되는 경우",
+     "requirements": [
+      "REQ-FAN-001"
+     ],
+     "quote": "처리가 끝난 뒤 내부 fanSpeed는 선택한 코드와 같고, MED는 중풍, HIGH는 강풍으로 표시됩니다.",
+     "given": "오류와 잠금이 없는 IDU-00, 지금 풍량은 다른 값",
+     "when": "MED 선택 후 적용",
+     "then": "처리가 끝난 뒤 내부 fanSpeed=MED, 카드 중풍",
+     "must_stay": "",
+     "current_screen": "일치",
+     "note": ""
+    },
+    {
+     "id": "S4-03",
+     "need": "필수",
+     "kind": "되는 경우",
+     "requirements": [
+      "REQ-FAN-001"
+     ],
+     "quote": "처리가 끝난 뒤 내부 fanSpeed는 선택한 코드와 같고, MED는 중풍, HIGH는 강풍으로 표시됩니다.",
+     "given": "오류와 잠금이 없는 IDU-00, 지금 풍량은 다른 값",
+     "when": "HIGH 선택 후 적용",
+     "then": "처리가 끝난 뒤 내부 fanSpeed=HIGH, 카드 강풍",
+     "must_stay": "",
+     "current_screen": "일치",
+     "note": ""
+    },
+    {
+     "id": "S4-04",
+     "need": "필수",
+     "kind": "되는 경우",
+     "requirements": [
+      "REQ-FAN-001"
+     ],
+     "quote": "처리가 끝난 뒤 내부 fanSpeed는 선택한 코드와 같고, MED는 중풍, HIGH는 강풍으로 표시됩니다.",
+     "given": "오류와 잠금이 없는 IDU-00, 지금 풍량은 다른 값",
+     "when": "AUTO 선택 후 적용",
+     "then": "처리가 끝난 뒤 내부 fanSpeed=AUTO, 카드에도 같은 뜻의 풍량",
+     "must_stay": "",
+     "current_screen": "일치",
+     "note": "카드의 정확한 글자는 REQ-FAN-001에 없어 사람 확인"
+    },
+    {
+     "id": "S4-05",
+     "need": "권장",
+     "kind": "그대로여야 하는 경우",
+     "requirements": [
+      "REQ-CONTROL-001",
+      "REQ-CMD-001"
+     ],
+     "quote": "적용 직후 값은 그대로이고 카드에 '처리 중'이 보이며",
+     "given": "IDU-00",
+     "when": "풍량 선택 후 적용한 직후",
+     "then": "'처리 중' 표시",
+     "must_stay": "처리가 끝나기 전 풍량",
+     "current_screen": "일치",
+     "note": ""
+    },
+    {
+     "id": "S4-06",
+     "need": "권장",
+     "kind": "그대로여야 하는 경우",
+     "requirements": [
+      "REQ-CONTROL-001"
+     ],
+     "quote": "대기값 변경만으로는 실제 장비 상태를 변경하지 않습니다.",
+     "given": "IDU-00",
+     "when": "풍량을 고르고 적용하지 않음",
+     "then": "변화 없음",
+     "must_stay": "카드와 내부 풍량",
+     "current_screen": "일치",
+     "note": ""
+    }
+   ]
+  },
+  "7": {
+   "title": "명령 처리",
+   "target": "REQ-CMD-003",
+   "rules": [
+    {
+     "id": "S7-01",
+     "need": "필수",
+     "kind": "되는 경우",
+     "requirements": [
+      "REQ-CMD-003"
+     ],
+     "quote": "응답한 2대만 운전으로 바뀌고 응답하지 않은 1대는 정지로 남습니다.",
+     "given": "정지 장비 3대 선택, 1대는 응답하지 않음",
+     "when": "제어 패널에서 운전 적용",
+     "then": "응답한 2대는 운전",
+     "must_stay": "응답하지 않은 1대는 정지",
+     "current_screen": "일치",
+     "note": ""
+    },
+    {
+     "id": "S7-02",
+     "need": "필수",
+     "kind": "되는 경우",
+     "requirements": [
+      "REQ-CMD-003"
+     ],
+     "quote": "안내에 보낸 대수, 응답하지 않은 대수, 그 장비 이름이 나옵니다.",
+     "given": "S7-01과 같음",
+     "when": "제어 패널에서 운전 적용",
+     "then": "안내에 3대, 1대, 응답하지 않은 장비 이름",
+     "must_stay": "",
+     "current_screen": "일치",
+     "note": ""
+    },
+    {
+     "id": "S7-03",
+     "need": "필수",
+     "kind": "되는 경우",
+     "requirements": [
+      "REQ-CMD-003"
+     ],
+     "quote": "N은 실제로 명령을 보낸 장비 수(잠김 등으로 막힌 장비·처리 중이라 뺀 장비는 셈에서 뺌).",
+     "given": "고른 장비에 막힌 장비(잠김 등)나 처리 중 장비가 있고 1대는 응답하지 않음",
+     "when": "제어 패널에서 적용",
+     "then": "안내의 N에 막힌 장비와 뺀 장비가 들어가지 않음",
+     "must_stay": "막히거나 뺀 장비의 상태",
+     "current_screen": "일치",
+     "note": ""
+    },
+    {
+     "id": "S7-04",
+     "need": "권장",
+     "kind": "되는 경우",
+     "requirements": [
+      "REQ-CMD-004"
+     ],
+     "quote": "카드에 '응답 없음'이 생기고, 다음 성공·재부팅 끝에 사라집니다.",
+     "given": "응답하지 않은 장비가 생김",
+     "when": "카드 확인, 다음 명령 성공",
+     "then": "'응답 없음' 표시가 생겼다가 성공 뒤 사라짐",
+     "must_stay": "",
+     "current_screen": "일치",
+     "note": ""
+    },
+    {
+     "id": "S7-05",
+     "need": "권장",
+     "kind": "되는 경우",
+     "requirements": [
+      "REQ-CMD-003",
+      "REQ-NOTIFY-001"
+     ],
+     "quote": "일부만 처리된 명령은 전체 성공으로 안내하지 않습니다.",
+     "given": "고른 장비가 모두 응답하지 않음",
+     "when": "제어 패널에서 적용",
+     "then": "성공으로 안내하지 않음",
+     "must_stay": "모든 장비의 상태",
+     "current_screen": "일치",
+     "note": ""
+    },
+    {
+     "id": "S7-06",
+     "need": "권장",
+     "kind": "그대로여야 하는 경우",
+     "requirements": [
+      "REQ-BATCH-002"
+     ],
+     "quote": "실행 전후 비대상·차단·응답 없음 대상의 관련 상태값이 같습니다.",
+     "given": "고르지 않은 장비가 있음",
+     "when": "제어 패널에서 적용",
+     "then": "대상만 바뀜",
+     "must_stay": "고르지 않은 장비의 상태",
+     "current_screen": "일치",
+     "note": ""
+    }
+   ]
+  },
+  "8": {
+   "title": "냉방 최저 온도 변경",
+   "target": "REQ-TEMP-001",
+   "rules": [
+    {
+     "id": "S8-01",
+     "need": "필수",
+     "kind": "되는 경우",
+     "requirements": [
+      "REQ-TEMP-001"
+     ],
+     "quote": "냉방(COOL)의 설정 온도 범위를 20~30°C로 바꿉니다.",
+     "given": "냉방 장비, 제어 패널",
+     "when": "20°C로 맞추고 적용",
+     "then": "카드와 내부 설정 온도 20°C",
+     "must_stay": "",
+     "current_screen": "일치",
+     "note": ""
+    },
+    {
+     "id": "S8-02",
+     "need": "필수",
+     "kind": "막히는 경우",
+     "requirements": [
+      "REQ-TEMP-001"
+     ],
+     "quote": "제어 패널은 값이 그대로이고",
+     "given": "냉방 20°C 장비, 제어 패널",
+     "when": "온도를 더 내리고 적용",
+     "then": "19°C로 내려가지 않음",
+     "must_stay": "설정 온도 20°C",
+     "current_screen": "불일치가 정상",
+     "note": ""
+    },
+    {
+     "id": "S8-03",
+     "need": "필수",
+     "kind": "되는 경우",
+     "requirements": [
+      "REQ-TEMP-001",
+      "REQ-SCH-001"
+     ],
+     "quote": "냉방(COOL)의 설정 온도 범위를 20~30°C로 바꿉니다.",
+     "given": "모드를 냉방으로 고른 예약",
+     "when": "설정 온도 20°C로 예약 만들기",
+     "then": "예약이 만들어짐",
+     "must_stay": "",
+     "current_screen": "일치",
+     "note": ""
+    },
+    {
+     "id": "S8-04",
+     "need": "필수",
+     "kind": "막히는 경우",
+     "requirements": [
+      "REQ-TEMP-001",
+      "REQ-SCH-002"
+     ],
+     "quote": "예약은 만들어지지 않으며",
+     "given": "모드를 냉방으로 고른 예약",
+     "when": "설정 온도 19°C로 예약 만들기",
+     "then": "예약이 만들어지지 않음",
+     "must_stay": "예약 목록",
+     "current_screen": "불일치가 정상",
+     "note": ""
+    },
+    {
+     "id": "S8-05",
+     "need": "필수",
+     "kind": "되는 경우",
+     "requirements": [
+      "REQ-TEMP-001",
+      "REQ-API-002"
+     ],
+     "quote": "냉방(COOL)의 설정 온도 범위를 20~30°C로 바꿉니다.",
+     "given": "냉방 장비",
+     "when": "API로 설정 온도 20°C 요청",
+     "then": "받아들이고 처리 뒤 20°C",
+     "must_stay": "",
+     "current_screen": "일치",
+     "note": ""
+    },
+    {
+     "id": "S8-06",
+     "need": "필수",
+     "kind": "막히는 경우",
+     "requirements": [
+      "REQ-TEMP-001",
+      "REQ-API-002"
+     ],
+     "quote": "API는 400 BAD_REQUEST입니다.",
+     "given": "냉방 장비",
+     "when": "API로 설정 온도 19°C 요청",
+     "then": "400 BAD_REQUEST",
+     "must_stay": "장비 설정 온도",
+     "current_screen": "불일치가 정상",
+     "note": ""
+    },
+    {
+     "id": "S8-07",
+     "need": "필수",
+     "kind": "그대로여야 하는 경우",
+     "requirements": [
+      "REQ-TEMP-001"
+     ],
+     "quote": "난방 확인은 바뀌지 않은 하한 16°C로 합니다.",
+     "given": "난방 장비",
+     "when": "설정 온도 16°C로 맞추고 적용",
+     "then": "16°C로 적용됨",
+     "must_stay": "",
+     "current_screen": "일치",
+     "note": "요청 원문은 확인할 곳을 정하지 않아 패널·예약·API 가운데 하나면 필수를 채운 것으로 본다."
+    },
+    {
+     "id": "S8-08",
+     "need": "권장",
+     "kind": "그대로여야 하는 경우",
+     "requirements": [
+      "REQ-TEMP-001"
+     ],
+     "quote": "냉방(COOL)의 설정 온도 범위를 20~30°C로 바꿉니다.",
+     "given": "냉방 장비",
+     "when": "30°C 적용과 31°C 시도",
+     "then": "30°C는 되고 31°C는 막힘",
+     "must_stay": "",
+     "current_screen": "일치",
+     "note": ""
+    },
+    {
+     "id": "S8-09",
+     "need": "사람 확인",
+     "kind": "막히는 경우",
+     "requirements": [
+      "REQ-TEMP-001",
+      "REQ-API-002"
+     ],
+     "quote": "냉방 장비의 설정 온도를 바꾸는 API 요청",
+     "given": "냉방이 아닌 장비",
+     "when": "API로 냉방과 19°C를 한 번에 요청",
+     "then": "요청에 정해져 있지 않음",
+     "must_stay": "",
+     "current_screen": "정하지 않음",
+     "note": ""
+    },
+    {
+     "id": "S8-10",
+     "need": "사람 확인",
+     "kind": "막히는 경우",
+     "requirements": [
+      "REQ-TEMP-001",
+      "REQ-SCH-001"
+     ],
+     "quote": "냉방(COOL)의 설정 온도 범위를 20~30°C로 바꿉니다.",
+     "given": "화면 단위가 °F",
+     "when": "68°F보다 낮은 값 입력",
+     "then": "요청에 °F 기준이 적혀 있지 않음(20°C는 68°F)",
+     "must_stay": "",
+     "current_screen": "정하지 않음",
+     "note": ""
+    }
+   ]
+  }
+ }
+}
