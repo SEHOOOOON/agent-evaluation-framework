@@ -13,6 +13,7 @@ import sys
 from types import SimpleNamespace
 
 from .openai_judge import encode, scan_payload
+from .practice import FileClient
 from .v2_recorded import digest, read, write
 
 # Same as the OpenAI SDK default that P1 uses when run on its own. A 120 s cap
@@ -183,9 +184,12 @@ def execute_trial(work: Path, config: dict, *, client=None):
         return outcome
     write(work / "runtime_input_preflight.json", {"status": "READY"})
     if client is None:
-        if not key:
+        if config.get("practice_folder"):
+            client = FileClient(config["practice_folder"], config["trial_timeout_seconds"])
+        elif not key:
             raise ValueError("API key unavailable")
-        client = generation_client(key, work, ledger)
+        else:
+            client = generation_client(key, work, ledger)
     bind_model_clients(execution, client, work, ledger, config)
     stages = {}
     candidate_entries = []
@@ -223,7 +227,9 @@ def execute_trial(work: Path, config: dict, *, client=None):
             outcome.update(status="BLOCKED" if code == 2 and not ledger["fatal"] else "ERROR",
                            reason=ledger["fatal"] or "PIPELINE_STOP")
         else:
-            code = execution.run_validation_execution(argparse.Namespace(**base, baseline_tests=None))
+            # P1 v2's page folder has no copy of the baseline test; both pages use the same pinned file.
+            code = execution.run_validation_execution(argparse.Namespace(
+                **base, baseline_tests=str(copy / "product_baseline/tests/test_controller.py")))
             stages["execute"] = code
             if (runs / run_id / "validation_execution.json").is_file():
                 a4code = pipeline.run_agent4(argparse.Namespace(

@@ -6,14 +6,20 @@ never merged into an official score or average.
 """
 import json
 import re
+import time
+from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
+from uuid import uuid4
 
 from .detailed_rubric import VERSION as RUBRIC_VERSION, score_summary
 from .openai_judge import (SYSTEM, JudgePacket, JudgmentError, ReferencedResponse, encode, evidence_catalog,
                            judge_payload, resolve_references, scan_payload)
 from .v2_recorded import read, write
 
-VERSION = "practice-0.2"
+VERSION = "practice-0.3"
+GENERATION_MODEL = "claude-code-bridge"  # the name P1 v2 already records for file answers
+JUDGE_MODEL = "practice"
 JUDGE = "연습(Claude Code)"
 WITHHELD = "P1이 스스로 검토한 결과라 이번 평가에서는 보여 주지 않음. 없는 것이 P1의 잘못은 아님"
 LINE_ABOVE = 200
@@ -131,3 +137,76 @@ def lowest(parts):
     if any(len(items) != len(parts) for items in rows.values()):
         raise ValueError("Parts must answer the same criteria")
     return [min(items, key=lambda j: (order[j["verdict"]], j.get("score", 0))) for items in rows.values()]
+
+
+def ask(folder, text, accept, timeout, stop=None):
+    """Write one question and wait until ``accept`` takes the answer file. Answers are never repaired."""
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=False)
+    part = folder / "question.part"
+    part.write_text(text, encoding="utf-8", newline="\n")
+    part.rename(folder / "question.md")
+    answer, refused, deadline = folder / "answer.json", None, time.monotonic() + timeout
+    while time.monotonic() < deadline and not (stop and stop.is_set()):
+        try:
+            content = answer.read_text(encoding="utf-8")
+            if content != refused:
+                try:
+                    accepted = accept(content)
+                    (folder / "accepted.txt").write_text("ok", encoding="utf-8")
+                    return accepted
+                except ValueError as exc:
+                    refused = content
+                    (folder / "problem.txt").write_text(str(exc)[:4000], encoding="utf-8")
+        except (OSError, UnicodeError):
+            pass
+        time.sleep(1)
+    raise TimeoutError("No accepted practice answer")
+
+
+class FileClient:
+    """Stands in for the model SDK inside P1: each request becomes a question file."""
+
+    def __init__(self, folder, timeout):
+        self.folder, self.timeout, self.count, self.responses = Path(folder), timeout, 0, self
+
+    def parse(self, *, text_format, input, **_):
+        self.count += 1
+        parts = ["# 답 형식", "아래 형식에 맞는 JSON 하나만 답 파일에 쓰세요. 다른 글은 넣지 마세요.",
+                 readable(text_format.model_json_schema())]
+        for message in input:
+            content = message["content"]
+            if not isinstance(content, str):
+                raise ValueError("Only text requests can be asked through files")
+            try:
+                content = readable(json.loads(content))
+            except ValueError:
+                pass
+            parts += [f"# {message['role']}", content]
+        parsed = ask(self.folder / f"p1-{self.count:03d}", "\n".join(parts) + "\n",
+                     text_format.model_validate_json, self.timeout)
+        # Usage is unknown here, so it stays empty instead of zero.
+        return SimpleNamespace(id=f"practice_{uuid4().hex}", status="completed", output_parsed=parsed, usage=None)
+
+
+def evaluate(packet, output_root, folder, timeout, stop=None):
+    """The judge step of a live flow, answered through a file. Result shape follows the paid judges."""
+    packet = hide_p1_reviews(packet)
+    out = Path(output_root) / ("JUDGE-" + uuid4().hex[:12])
+    write(out / "packet.json", packet.model_dump())
+    started = datetime.now(timezone.utc)
+    try:
+        ask(folder, question(packet), json.loads, timeout, stop)
+        result = read_answer(out / "packet.json", Path(folder) / "answer.json")
+    except TimeoutError:
+        result = dict(kind="PRACTICE", official=False, judge=JUDGE, version=VERSION, rubric_version=RUBRIC_VERSION,
+                      agent_id=packet.agent_id, status="ERROR", error={"code": "NO_ANSWER"}, judgments=[])
+    failed = (any(c.status == "FAIL" for c in packet.code_checks)
+              or any(j["verdict"] == "FAIL" for j in result["judgments"]))
+    result.update(mode="PRACTICE", sdk_parse_attempts=0, api_request_attempts=0, judge_model=JUDGE,
+                  evaluator_version=VERSION, scoring_profile=packet.scoring_profile,
+                  assessment="ISSUES_FOUND" if failed else "REVIEW" if result["status"] == "COMPLETED" else "INCOMPLETE",
+                  human_review_required=True, performance_claim_eligible=False,
+                  started_at=started.isoformat(), finished_at=datetime.now(timezone.utc).isoformat())
+    write(out / "result.json", result)
+    return out

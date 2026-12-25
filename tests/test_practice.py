@@ -1,5 +1,9 @@
 """Practice scoring: same checks as the paid judges, separate label, no client."""
 import json
+import re
+import subprocess
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -7,6 +11,7 @@ import pytest
 from eval_harness import practice
 from eval_harness.claude_judge import is_claude_model
 from eval_harness.openai_judge import JudgePacket, encode, evidence_catalog
+from test_full_flow import flow_setup  # noqa: F401  (fixture)
 
 
 def packet(**trace):
@@ -141,3 +146,115 @@ def test_parts_need_every_answer():
 def test_module_has_no_network_client():
     text = Path(practice.__file__).read_text(encoding="utf-8")
     assert not any(word in text for word in ("base_url", "api_key", "import openai", "import anthropic", "http"))
+
+
+# A tiny P1: Agent 1 and Agent 2 each ask their model once and save the final file.
+STUB_EXECUTION = '''
+class _Agent:
+    def __init__(self, *, model=None, client=None):
+        self.model, self.client = model, client
+class OpenAIAgent1(_Agent): pass
+class OpenAIAgent2(_Agent): pass
+class OpenAIAgent3(_Agent): pass
+class OpenAIGroundingReviewer(_Agent): pass
+def load_approved_regression_catalog(root): return [], {}
+'''
+STUB_PIPELINE = '''
+import json
+from pathlib import Path
+from pydantic import BaseModel
+import qa_pipeline_execution as execution
+class Out(BaseModel):
+    summary: str
+def _stage(args, number, name):
+    out = getattr(execution, f"OpenAIAgent{number}")(model=args.model).client.responses.parse(
+        model=args.model, store=False, input=[{"role": "user", "content": "P1 질문 " + str(number)}], text_format=Out)
+    run = Path(args.runs_root) / args.run_id
+    run.mkdir(parents=True, exist_ok=True)
+    (run / "srs_snapshot.md").write_text("기준", encoding="utf-8")
+    (run / name).write_text(json.dumps(dict(run_id=args.run_id, summary=out.output_parsed.summary)), encoding="utf-8")
+    return 0
+def run_agent1(args): return _stage(args, 1, "agent1_change_analysis.json")
+def run_agent2(args): return _stage(args, 2, "agent2_test_design.json") or 2
+def run_agent3(args): return 0
+def run_pipeline(args): return run_agent1(args) or run_agent2(args)
+'''
+
+
+def test_live_practice_flow_judges_agent1_while_p1_is_still_running(flow_setup, monkeypatch):
+    from eval_harness.full_flow import FlowSpec, make_preview, run_flow
+    target, config, spec, output = flow_setup
+    (target / "src/qa_pipeline_execution.py").write_text(STUB_EXECUTION, encoding="utf-8")
+    (target / "src/qa_pipeline_orchestrator.py").write_text(STUB_PIPELINE, encoding="utf-8")
+    for args in (["add", "."], ["-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "-m", "stub"]):
+        subprocess.run(["git", "-C", str(target), *args], check=True, capture_output=True)
+    for name in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    spec = FlowSpec.model_validate(dict(spec.model_dump(), judge_model="practice", trial_timeout_seconds=60,
+                                        generation_model="claude-code-bridge"))
+    order, done = [], threading.Event()
+
+    def grade(folder):
+        text = (folder / "question.md").read_text(encoding="utf-8")
+        ids = sorted(set(re.findall(r'"criterion_id":"([A-Z0-9-]+)"', text)))
+        sha = re.search(r'"packet_sha256":"([0-9a-f]{64})"', text)[1]
+        return dict(packet_sha256=sha, limitations=[], judgments=[dict(
+            criterion_id=c, verdict="REVIEW", reason="확인할 자료 부족", evidence_ids=["E1"], score=None) for c in ids])
+
+    def answer_everything():
+        while not done.wait(0.2):
+            for path in sorted(output.glob("FLOW-*/practice/trial-1/*/question.md")):
+                name = path.parent.name
+                if name in order or (name == "p1-002" and "p2-A1" not in order):
+                    continue  # Agent 2 stays unanswered until Agent 1 has been judged
+                value = grade(path.parent) if name.startswith("p2") else dict(summary=name)
+                (path.parent / "answer.json").write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
+                order.append(name)
+
+    helper = threading.Thread(target=answer_everything)
+    helper.start()
+    try:
+        root = run_flow(target, spec, config, output, make_preview(target, spec, config)["approval_sha256"])
+    finally:
+        done.set()
+        helper.join()
+    result = json.loads((root / "result.json").read_text(encoding="utf-8"))
+    row = result["trials"][0]
+    assert order == ["p1-001", "p2-A1", "p1-002", "p2-A2"]
+    assert (result["mode"], result["api_request_attempts"], result["generation_attempts"]) == ("PRACTICE", 0, 2)
+    assert {k: (v["status"], v["official"]) for k, v in row["judges"].items()} == {
+        "A1": ("COMPLETED", False), "A2": ("COMPLETED", False)}
+
+
+def test_practice_flow_never_mixes_with_a_paid_side():
+    from eval_harness import judges
+    from eval_harness.full_flow import FlowSpec
+    base = dict(case_id="T", request="r.json", oracle="o.json")
+    for pair in (("claude-code-bridge", "gpt-x"), ("gpt-x", "practice")):
+        with pytest.raises(ValueError):
+            FlowSpec(**base, generation_model=pair[0], judge_model=pair[1])
+    with pytest.raises(ValueError):
+        judges.evaluate(packet(), "practice", "0" * 64, Path("unused"))
+
+
+def test_wrong_p1_answer_waits_for_a_corrected_file(tmp_path):
+    from pydantic import BaseModel
+
+    class Out(BaseModel):
+        n: int
+    folder = tmp_path / "p1-001"
+
+    def reply():
+        while not (folder / "question.md").exists():
+            time.sleep(0.05)
+        (folder / "answer.json").write_text('{"n":"글자"}', encoding="utf-8")
+        while not (folder / "problem.txt").exists():
+            time.sleep(0.05)
+        (folder / "answer.json").write_text('{"n":3}', encoding="utf-8")
+    helper = threading.Thread(target=reply)
+    helper.start()
+    response = practice.FileClient(tmp_path, 30).parse(text_format=Out, input=[dict(role="user", content="질문")], store=False)
+    helper.join()
+    assert response.output_parsed.n == 3 and response.usage is None
+    with pytest.raises(TimeoutError):
+        practice.ask(tmp_path / "none", "질문", json.loads, 0)

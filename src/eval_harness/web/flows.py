@@ -52,7 +52,7 @@ def flow_list(root):
 
 def flow_summary(root, name):
     data = read(flow_path(root, name))
-    if data.get("mode") not in {"TEST_DOUBLE", "FULL_FLOW_PILOT"}:
+    if data.get("mode") not in {"TEST_DOUBLE", "PRACTICE", "FULL_FLOW_PILOT"}:
         raise ValueError("Unsupported evaluation mode")
     rows = data.get("trials")
     if not isinstance(rows, list) or not 1 <= len(rows) <= 5:

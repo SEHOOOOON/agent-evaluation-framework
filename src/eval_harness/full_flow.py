@@ -5,6 +5,7 @@ call budget. A fresh working copy is not an OS security sandbox.
 """
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
@@ -15,12 +16,14 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 from typing import Literal
 from uuid import uuid4
 import zipfile
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from . import practice
 from .detailed_rubric import role_items, VERSION as RUBRIC_VERSION, SCORE_VERSION, PYTHON_CRITERIA, KEY_CRITERIA
 from .execution_observations import grade_run as grade_execution_observations
 from .product_expectations import ExpectedMismatch, classify as classify_product_expectation
@@ -32,7 +35,7 @@ from .claude_judge import (DESTINATION as CLAUDE_DESTINATION, MAX_CALLS as CLAUD
 from .v2_recorded import (child, digest, read, write, target_pin, inventory, execution_rows,
                           finding_matches_execution, report_counts_match, handoff_checks)
 
-VERSION = "full-flow-0.22"
+VERSION = "full-flow-0.23"
 DEFAULT_SRS = "docs/01_PRODUCT_SRS.md"
 DEFAULT_PRODUCT_HTML = "product_baseline/virtual-controller.html"
 ROLES = ("A1", "A2", "A3", "A4")
@@ -68,6 +71,17 @@ class FlowSpec(BaseModel):
     # means the original locations, and such specs keep the earlier plan shape.
     srs: str | None = None
     product_html: str | None = None
+
+    @property
+    def practice(self):
+        """0.23: P1 and the judge are both answered through files (no paid API)."""
+        return self.judge_model == practice.JUDGE_MODEL
+
+    @model_validator(mode="after")
+    def _practice_covers_both(self):
+        if self.practice != (self.generation_model == practice.GENERATION_MODEL):
+            raise ValueError("A practice flow needs both the practice generator and the practice judge")
+        return self
 
 
 def p2_pin():
@@ -150,16 +164,16 @@ def make_preview(target: Path, spec: FlowSpec, config_root: Path):
         "scoring_profile": SCORE_VERSION,
         **({"range_key": range_key} if range_key is not None else {}),
         "python_criteria": sorted(PYTHON_CRITERIA | (KEY_CRITERIA if (range_key or {}).get("status") == "HUMAN_CONFIRMED" else set())),
-        "generation_destination": "https://api.openai.com/v1/responses",
+        "generation_destination": "LOCAL_FILES" if spec.practice else "https://api.openai.com/v1/responses",
         # Was fixed to OpenAI; the Claude default (2026-10-24) is routed by judges.py.
-        "judge_destination": (CLAUDE_DESTINATION if is_claude_model(spec.judge_model)
+        "judge_destination": ("LOCAL_FILES" if spec.practice else CLAUDE_DESTINATION if is_claude_model(spec.judge_model)
                               else "https://api.openai.com/v1/responses"),
         "generation_sdk_retries": 0, "judge_sdk_retries": 0,
         "checkpoint_rewrites": "P1 existing bounded policy; every parse attempt is charged",
         "p1_call_budget_includes": ["generation", "checkpoint rewrites", "grounding reviews"],
         "external_publish": False, "official_registration": False,
         # Claude judge 1.5 may resend once when criteria are missing (IMP-017).
-        "maximum_api_attempts": spec.generation_calls_total + spec.judge_calls_total * (
+        "maximum_api_attempts": 0 if spec.practice else spec.generation_calls_total + spec.judge_calls_total * (
             CLAUDE_MAX_CALLS if is_claude_model(spec.judge_model) else 1),
         "scope": "A1-A4 + checkpoint artifacts + partial E2E code checks",
         "transmission": {
@@ -201,7 +215,7 @@ def run_worker(work: Path, config: dict):
     with (work / "worker.log").open("w", encoding="utf-8") as log:
         proc = subprocess.Popen(
             [sys.executable, "-m", "eval_harness.flow_worker", str(config_path)],
-            cwd=work, env=clean_environment(include_key=True), stdout=log, stderr=log,
+            cwd=work, env=clean_environment(include_key="practice_folder" not in config), stdout=log, stderr=log,
             start_new_session=os.name != "nt",
         )
         try:
@@ -1303,6 +1317,23 @@ def collect_packets(run, work, spec, plan, checks):
     return packets
 
 
+def judge_early(run, work, spec, plan, submit, finished):
+    """Ask about A1 and A2 as soon as P1 finishes each stage, while later stages still run."""
+    early = {}
+    roles = [(r, k) for r, k in (("A1", "agent1"), ("A2", "agent2")) if r in ROLES[:spec.judge_calls_total]]
+    while len(early) < len(roles) and not finished.wait(2):
+        for role, stage in roles:
+            try:
+                if role in early or stage not in read(work / "stage_progress.json")["stages"]:
+                    continue
+                packet = collect_packets(run, work, spec, plan, []).get(role)
+            except (OSError, ValueError, KeyError, TypeError):
+                continue  # a file is still being written; the next round reads it again
+            if packet:
+                early[role] = (packet, submit(role, packet))
+    return early
+
+
 def run_flow(target, spec, config_root, output_root, approval_sha256, *, worker=None, judge=None,
              keep_workspace=False):
     info = make_preview(target, spec, config_root)
@@ -1315,7 +1346,7 @@ def run_flow(target, spec, config_root, output_root, approval_sha256, *, worker=
     if (worker is None) != (judge is None):
         raise ValueError("Test execution requires both injected worker and judge")
     test_mode = worker is not None
-    if not test_mode:
+    if not test_mode and not spec.practice:
         clean_environment(include_key=True)
         # 2026-10-25 review: check the judge key before any paid generation call.
         if is_claude_model(spec.judge_model) and not os.environ.get("ANTHROPIC_API_KEY"):
@@ -1326,7 +1357,7 @@ def run_flow(target, spec, config_root, output_root, approval_sha256, *, worker=
     root = output_root / ("FLOW-" + datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-") + uuid4().hex[:6])
     root.mkdir(parents=True, exist_ok=False)
     write(root / "preview.json", info)
-    result = dict(mode="TEST_DOUBLE" if test_mode else "FULL_FLOW_PILOT", status="RUNNING",
+    result = dict(mode="TEST_DOUBLE" if test_mode else "PRACTICE" if spec.practice else "FULL_FLOW_PILOT", status="RUNNING",
                   planned_trials=spec.trials, generation_attempts=0, judge_attempts=0, judge_slots_used=0,
                   quality_score=None, calibration="NOT_VALIDATED", trials=[], stop_reason=None)
     write(root / "result.json", result)
@@ -1339,6 +1370,7 @@ def run_flow(target, spec, config_root, output_root, approval_sha256, *, worker=
             write(root / "result.json", result)
             continue
         work = None
+        pool, stop, early = None, threading.Event(), {}
         try:
             fresh = make_preview(target, spec, config_root)
             if fresh["approval_sha256"] != approval_sha256:
@@ -1366,7 +1398,22 @@ def run_flow(target, spec, config_root, output_root, approval_sha256, *, worker=
                           seen_response_ids=sorted(seen_response_ids))
             row["status"] = "STARTED"
             write(root / "result.json", result)
-            outcome = worker(work, config)
+            if spec.practice and not test_mode:
+                desk = root / "practice" / f"trial-{index + 1}"
+                config["practice_folder"] = str(desk)
+                pool = ThreadPoolExecutor(len(ROLES) + 1)
+                def submit(role, packet, desk=desk, pool=pool, stop=stop, trial=index + 1):
+                    return pool.submit(practice.evaluate, packet, root / f"trial-{trial}" / role,
+                                       desk / f"p2-{role}", spec.trial_timeout_seconds, stop)
+                finished = threading.Event()
+                watcher = pool.submit(judge_early, copy / "runs" / run_id, work, spec, plan, submit, finished)
+                try:
+                    outcome = worker(work, config)
+                finally:
+                    finished.set()
+                early = watcher.result()
+            else:
+                outcome = worker(work, config)
             ledger = read(work / "call_ledger.json") if (work / "call_ledger.json").is_file() else None
             if ledger is None or not isinstance(ledger.get("attempts"), list):
                 raise ValueError("Missing generation accounting; further trials blocked")
@@ -1427,6 +1474,10 @@ def run_flow(target, spec, config_root, output_root, approval_sha256, *, worker=
             # judge. Unselected roles stay unscored, not preparation failures.
             for index_in_batch, (role, packet) in enumerate(packets.items()):
                 destination = root / f"trial-{index + 1}" / role
+                if role in early:
+                    if early[role][0].sources["artifact"] != packet.sources["artifact"]:
+                        raise ValueError("Role output changed after it was judged")
+                    packet = early[role][0]
                 write(destination / "packet.json", packet.model_dump())
                 if index_in_batch >= available_slots:
                     row["judges"][role] = {"status": "NOT_EVALUATED", "reason": "JUDGE_BUDGET_EXHAUSTED"}
@@ -1446,6 +1497,9 @@ def run_flow(target, spec, config_root, output_root, approval_sha256, *, worker=
             if inventory(run) != row["artifact_hashes"]:
                 result["stop_reason"] = "EVIDENCE_CHANGED_DURING_REVIEW"
                 row["status"] = "ERROR"
+            if pool and not result["stop_reason"]:
+                early.update({role: (packet, submit(role, packet))
+                              for role, (packet, _, _) in prepared.items() if role not in early})
             for role, (packet, preview, destination) in prepared.items():
                 try:
                     if result["stop_reason"]:
@@ -1454,7 +1508,8 @@ def run_flow(target, spec, config_root, output_root, approval_sha256, *, worker=
                     result["judge_slots_used"] += 1
                     row["judges"][role] = {"status": "STARTED", "server_completion": "UNKNOWN"}
                     write(root / "result.json", result)
-                    judged = judge(packet, spec.judge_model, preview["approval_sha256"], destination)
+                    judged = (early[role][1].result() if pool else
+                              judge(packet, spec.judge_model, preview["approval_sha256"], destination))
                     verdict = read(judged / "result.json")
                     result["judge_attempts"] += verdict.get("sdk_parse_attempts", 0)
                     # Every billed attempt counts, including a rejected first answer (Claude 1.7).
@@ -1482,6 +1537,9 @@ def run_flow(target, spec, config_root, output_root, approval_sha256, *, worker=
             row.update(status="ERROR", reason=type(exc).__name__)
             result["stop_reason"] = "INCOMPLETE_OR_UNSAFE_TRIAL"
         finally:
+            if pool:
+                stop.set()
+                pool.shutdown()
             from .detailed_rubric import full_scorecard
             row["scorecard"] = full_scorecard(row.get("judges", {}), row.get("python_evaluation"))
             if work:
@@ -1521,7 +1579,7 @@ def run_flow(target, spec, config_root, output_root, approval_sha256, *, worker=
             "planned_trials": spec.trials,
         } for role in ROLES},
     }
-    result["api_request_attempts"] = 0 if test_mode else result["generation_attempts"] + result["judge_attempts"]
+    result["api_request_attempts"] = 0 if test_mode or spec.practice else result["generation_attempts"] + result["judge_attempts"]
     from .detailed_rubric import full_scorecard, repeat_scores
     result["score_comparison"] = repeat_scores([
         full_scorecard(t.get("judges", {}), t.get("python_evaluation")) for t in result["trials"]])

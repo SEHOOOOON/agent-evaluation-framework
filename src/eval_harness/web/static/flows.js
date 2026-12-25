@@ -38,7 +38,7 @@
     try {
       const d=await fetchJson("/api/full-flows/"+encodeURIComponent(el("flowSelect").value));
       if(current!==ticket)return;
-      const mode=d.mode==="TEST_DOUBLE" ? "무과금 연결 검증 · 실제 모델 성능 아님" : "실제 모델 파일럿 · 사람 교정 전";
+      const mode=d.mode==="TEST_DOUBLE" ? "무과금 연결 검증 · 실제 모델 성능 아님" : d.mode==="PRACTICE" ? "연습 실행 · Claude Code가 생성·채점(독립 평가 아님)" : "실제 모델 파일럿 · 사람 교정 전";
       el("flowBody").innerHTML=`<div class="self-intro"><div><h2>${esc(mode)}</h2><p>예정 ${esc(d.planned_trials)}회 · ${esc(d.status==="COMPLETED"?"기록 수집 종료":label(d.status))} · 품질 판정은 검토 필요</p></div><span class="muted small">외부 API 시도 ${esc(d.api_request_attempts??"집계 중")}회</span></div>
       ${d.stop_reason?`<p class="status review">중단 이유: ${esc(stopReasons[d.stop_reason]||label(d.stop_reason))}</p>`:""}
       <p>${d.score_comparison.comparable?`평균 ${esc(d.score_comparison.mean)}점 · 최저 ${esc(d.score_comparison.minimum)}점 · `:""}${esc(d.score_comparison.note)}</p>
