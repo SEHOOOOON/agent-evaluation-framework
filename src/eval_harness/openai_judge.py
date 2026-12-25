@@ -246,6 +246,18 @@ def scan_payload(value):
         elif isinstance(item, list):
             pending.extend((content, depth + 1) for content in item)
         elif isinstance(item, str):
+            # P1 log records are JSON behind a fixed prefix. Scan their decoded
+            # contents: escaped Korean ("s:\\ubb34") is not a drive path.
+            kept = []
+            for line in item.split("\n"):
+                record = re.fullmatch(r"QA_[A-Z_]+: (\{.*\})\r?", line)
+                try:
+                    if not record:
+                        raise ValueError
+                    pending.append((json.loads(record[1], object_pairs_hook=_unique_json_fields), depth + 1))
+                except (ValueError, RecursionError):
+                    kept.append(line)
+            item = "\n".join(kept)
             if item.lstrip().startswith(("{", "[", '"')):
                 try:
                     decoded = json.loads(item, object_pairs_hook=_unique_json_fields)

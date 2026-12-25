@@ -19,6 +19,7 @@
 | [IMP-016](IMP-016-existing-tc-revision-drift.md) | 온도 기존 TC-TEMP-001을 고쳐 쓰지 않고 새로 만듦 8번 중 1번 | 수정 없음(사용자 결정: 지켜보기, 재발 시 원인 조사) | 실제 설계 8회 중 7회 정답 / 재발 확인 중 |
 | [IMP-017](IMP-017-claude-judge-partial-response.md) | Claude 채점이 기준 6개 중 1개만 답하고 정상 종료(P2 채점기 문제) | claude-judge-1.5: 기준이 빠지면 1번 재요청 | 로컬 시험만 / 실제 API·원인 미확인 |
 | [IMP-018](IMP-018-language-check-coverage.md) | 한국어 검사가 TC 문장 5종만 봐서 다른 칸의 일본어·채점 이유 중국어가 통과 | P1 지침에 작성 언어 추가, A1·A2 전체 문장 검사(CP1-LANG·CP2-LANG), P2 채점 이유 검사·Claude 1번 재요청 | 저장 결과 재검사 오탐 0 / 실제 API 미검증 |
+| [IMP-019](IMP-019-p1-v2-saved-run-reading.md) | P1 v2의 맞는 실행 기록을 P2가 0점으로 읽고, 한글 로그를 컴퓨터 경로로 보고 막음 | 새 형식의 값·알림·순서 비교, 로그 실제 내용 검사, 없는 증거는 확인 불가 | 저장된 TC 39개 재검사 일치 / 새 실행 미검증 |
 
 ## 기록 원칙
 

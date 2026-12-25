@@ -212,12 +212,12 @@ def execute_trial(work: Path, config: dict, *, client=None):
     runs = copy / "runs"
     base = dict(run_id=run_id, runs_root=str(runs), model=config["generation_model"],
                 approved_assets_root=str(copy / "approved_assets"),
-                target_html=str(copy / "product_baseline/virtual-controller.html"),
+                target_html=str(copy / (config.get("product_html") or "product_baseline/virtual-controller.html")),
                 timeout=config["product_timeout_seconds"])
     outcome = {"status": "STARTED", "stages": stages, "candidates": candidate_entries}
     try:
         code = pipeline.run_pipeline(argparse.Namespace(
-            **base, request=str(copy / config["request"]), srs=str(copy / "docs/01_PRODUCT_SRS.md"),
+            **base, request=str(copy / config["request"]), srs=str(copy / (config.get("srs") or "docs/01_PRODUCT_SRS.md")),
             tc_id="AUTO"))
         if code != 0 or ledger["fatal"]:
             outcome.update(status="BLOCKED" if code == 2 and not ledger["fatal"] else "ERROR",

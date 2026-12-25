@@ -35,8 +35,22 @@ def equal(actual, expected):
     return actual == expected
 
 
+def product_map(assertion):
+    """P1 v2 feature-map checks: typed values, and every notification text seen."""
+    return str(assertion.get("selector") or "").startswith("map:")
+
+
 def matches(assertion, actual):
     strategy = assertion["strategy"]
+    if product_map(assertion):
+        if strategy == "UI_TEXT_CONTAINS":
+            texts = actual if isinstance(actual, list) else [actual or ""]
+            return any(isinstance(text, str) and assertion["expected_text"] in text for text in texts)
+        if strategy == "TOAST_VISIBLE":
+            return bool(actual)
+        if strategy in {"UI_VALUE_EQUALS", "INTERNAL_VALUE_EQUALS"}:
+            return equal(actual, assertion["expected_value"])
+        raise ValueError("Unsupported product-map observation comparison")
     if strategy in {"UI_TEMPERATURE", "INTERNAL_SET_TEMP"}:
         return equal(actual, assertion["expected_number"])
     if strategy in {"CONTROLLER_UI_FIELDS_EQUALS", "INTERNAL_DEVICE_FIELDS_EQUALS"}:
@@ -55,6 +69,10 @@ def matches(assertion, actual):
         return isinstance(actual, str) and "---" in actual
     # Do not create another dictionary of notification words in the evaluator.
     raise ValueError("Unsupported legacy observation comparison")
+
+
+def _recorded_order(group, recorded):
+    return sorted(group, key=lambda a: recorded[a["result_id"]]) if all(map(product_map, group)) else group
 
 
 def compare(case, plan, log, *, run_id, outcome, sink=None):
@@ -90,6 +108,11 @@ def compare(case, plan, log, *, run_id, outcome, sink=None):
         ordered = [a for anchor in anchors for a in assertions if a.get("after_action_id") == anchor]
         if len(ordered) != len(assertions):
             return judgment("FAIL", "검사와 조작 시점 연결이 계획에서 누락됨")
+        # P1 v2 reads checks that follow the same action window by window, so only
+        # their order inside that one action may differ. Crossing actions fails.
+        recorded = {e["assertion"]["result_id"]: i for i, e in enumerate(events)}
+        ordered = [a for anchor in anchors for a in _recorded_order(
+            [a for a in ordered if a.get("after_action_id") == anchor], recorded)]
         matched = []
         for expected, event in zip(ordered, events):
             if (any(event.get(k) != v for k, v in identity.items())

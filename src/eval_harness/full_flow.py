@@ -32,7 +32,9 @@ from .claude_judge import (DESTINATION as CLAUDE_DESTINATION, MAX_CALLS as CLAUD
 from .v2_recorded import (child, digest, read, write, target_pin, inventory, execution_rows,
                           finding_matches_execution, report_counts_match, handoff_checks)
 
-VERSION = "full-flow-0.21"
+VERSION = "full-flow-0.22"
+DEFAULT_SRS = "docs/01_PRODUCT_SRS.md"
+DEFAULT_PRODUCT_HTML = "product_baseline/virtual-controller.html"
 ROLES = ("A1", "A2", "A3", "A4")
 
 
@@ -62,6 +64,10 @@ class FlowSpec(BaseModel):
     # 0.20: a HUMAN_CONFIRMED key scores TC-R05 by code (the AI judgment is kept
     # alongside); a DRAFT key is only recorded. Completion status never changes.
     range_key: str | None = None
+    # 0.22 (2026-12-25): P1 v2 keeps its product page and SRS elsewhere. Unset
+    # means the original locations, and such specs keep the earlier plan shape.
+    srs: str | None = None
+    product_html: str | None = None
 
 
 def p2_pin():
@@ -71,10 +77,12 @@ def p2_pin():
     return {p.relative_to(root).as_posix(): digest(p) for p in sorted(files)}
 
 
-def selected_files(target, request, pin):
+def selected_files(target, request, pin, *, srs=None, product_html=None):
     required = {
-        "docs/01_PRODUCT_SRS.md", "docs/basic_tc_details.json",
-        "product_baseline/virtual-controller.html",
+        srs or DEFAULT_SRS, "docs/basic_tc_details.json",
+        product_html or DEFAULT_PRODUCT_HTML,
+        # P1 v2 regression and range helpers still read the original pair.
+        DEFAULT_SRS, DEFAULT_PRODUCT_HTML,
         "product_baseline/pytest.ini", "product_baseline/tests/conftest.py",
         "product_baseline/tests/test_controller.py", "approved_assets/registry.json",
         request,
@@ -83,7 +91,7 @@ def selected_files(target, request, pin):
     if not required <= names:
         raise ValueError("Required runtime inputs must be tracked in the pinned target")
     selected = {name for name in names if (
-        name.startswith("src/qa_pipeline") and name.endswith(".py")
+        name.startswith("src/qa_pipeline") and name.endswith((".py", ".json"))
         or name.startswith("approved_assets/") and name.endswith((".json", ".py", ".md"))
         or name in required
     )}
@@ -102,7 +110,7 @@ def make_preview(target: Path, spec: FlowSpec, config_root: Path):
     if is_claude_model(spec.judge_model):
         split_claude_model(spec.judge_model)  # an unknown effort fails at preview, not after generation
     pin = target_pin(target)
-    selected = selected_files(target, spec.request, pin)
+    selected = selected_files(target, spec.request, pin, srs=spec.srs, product_html=spec.product_html)
     if not runtime_unchanged(target, selected):
         raise ValueError("Approved asset inventory differs from the pinned files")
     request = read(child(target, spec.request))
@@ -120,7 +128,8 @@ def make_preview(target: Path, spec: FlowSpec, config_root: Path):
     scan_payload(request)
     scan_payload(oracle)
     # Validate the SRS text before allowing even a generation request.
-    srs = child(target, "docs/01_PRODUCT_SRS.md").read_text(encoding="utf-8")
+    srs_name = spec.srs or DEFAULT_SRS
+    srs = child(target, srs_name).read_text(encoding="utf-8")
     scan_payload(srs)
     range_key = None
     if spec.range_key is not None:
@@ -132,10 +141,11 @@ def make_preview(target: Path, spec: FlowSpec, config_root: Path):
             raise ValueError("Range key was written for a different request")
     plan = {
         # Specs without a range key keep the earlier plan shape.
-        "version": VERSION, "spec": spec.model_dump(exclude={"range_key"} if range_key is None else None),
+        "version": VERSION, "spec": spec.model_dump(exclude={
+            name for name in ("range_key", "srs", "product_html") if getattr(spec, name) is None} or None),
         "target_commit": pin["commit"],
         "runtime_hashes": selected, "evaluator_hashes": p2_pin(),
-        "oracle": oracle, "request": request, "srs_sha256": selected["docs/01_PRODUCT_SRS.md"],
+        "oracle": oracle, "request": request, "srs_sha256": selected[srs_name],
         "rubric_version": RUBRIC_VERSION,
         "scoring_profile": SCORE_VERSION,
         **({"range_key": range_key} if range_key is not None else {}),
@@ -596,7 +606,7 @@ def range_key_judgment(record: dict | None) -> dict | None:
                 evidence=[dict(file="agent2_test_design.json", sha256=record.get("design_sha256"))])
 
 
-def python_scores(run, checks, range_record=None, waiting=None):
+def python_scores(run, checks, range_record=None, waiting=None, *, absent=frozenset(), observation_grade=None):
     """Read-only fact grades, independent of the target's PASS declarations.
 
     E04 remains unscored without a real approval lifecycle. An observed asset
@@ -604,6 +614,10 @@ def python_scores(run, checks, range_record=None, waiting=None):
     ``waiting`` is the hash-verified Agent 1 pause from waiting_user_notice:
     then no execution or report exists by design, so those checks are
     NOT_APPLICABLE instead of "evidence missing" (2026-10-20, lock scenario).
+    ``absent`` names evidence known to be left out of a published copy: such a
+    file is "cannot confirm" (REVIEW), never a hash mismatch. A file that is
+    present with a different hash still fails. ``observation_grade`` replaces the
+    A3-03 comparison when the caller verified the saved run itself.
     """
     grades = {cid: dict(criterion_id=cid, score=None, verdict="REVIEW",
                        reason="독립 확인에 필요한 실행·승인 근거 부족", evidence=[])
@@ -616,7 +630,7 @@ def python_scores(run, checks, range_record=None, waiting=None):
             grades["E04"].update(score=0, verdict="FAIL", reason="승인 없는 평가 실행 중 고정 자산 변경이 확인됨")
         return dict(status="COMPLETED", mode="PYTHON", scoring_profile=SCORE_VERSION, rubric_version=RUBRIC_VERSION,
                     judgments=list(grades.values()), approval_revalidation=approval_revalidation_status(run))
-    grades["A3-03"] = grade_execution_observations(run)
+    grades["A3-03"] = observation_grade or grade_execution_observations(run)
 
     def assign(cid, ok, reason):
         grades[cid].update(score=5 if ok else 0, verdict="PASS" if ok else "FAIL", reason=reason)
@@ -664,10 +678,17 @@ def python_scores(run, checks, range_record=None, waiting=None):
                 raise ValueError("Execution evidence absent")
             for name in files:
                 path = safe_evidence_path(run, name)
+                if name in absent and not path.exists():
+                    continue
                 linked = linked and path.is_file() and digest(path) == hashes.get(name)
                 if not linked:
                     assign("A4-03", False, "실행→보고 연결 또는 참조 증거 파일 해시 불일치")
-        assign("A4-03", linked, "Run·TC·상태·분류 근거 연결과 참조 파일 해시를 대조; 화면 내용의 의미 판정은 아님")
+        missing = sorted(name for row in rows for name in row["evidence_files"] if name in absent)
+        if linked and missing:
+            grades["A4-03"].update(reason=(
+                f"확인할 수 있는 연결과 파일 해시는 모두 일치. 공개 사본에서 빠진 증거 {len(missing)}개는 확인 불가라 점수를 매기지 않음"))
+        else:
+            assign("A4-03", linked, "Run·TC·상태·분류 근거 연결과 참조 파일 해시를 대조; 화면 내용의 의미 판정은 아님")
         grades["A4-03"]["evidence"] = [dict(file="agent4_analysis.json", sha256=digest(run / "agent4_analysis.json"))]
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         # Retain facts already established; unavailable portions stay REVIEW.
