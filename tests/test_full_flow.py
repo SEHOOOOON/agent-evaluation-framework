@@ -1455,10 +1455,13 @@ def test_generation_payload_limit_and_blocked_reason_is_recorded(tmp_path):
     near = "가" * 85_000  # about 255 KB in UTF-8: over the old cap, under the new one
     meter.parse(model="test", input=[{"role": "user", "content": near}], store=False, text_format=Payload)
     assert len(sent) == 1 and ledger["fatal"] is None
+    # P1's ordinary Agent 2 rewrite was 529,466 bytes; P2 must not stop it.
+    meter.parse(model="test", input=[{"role": "user", "content": "a" * 529_466}], store=False, text_format=Payload)
+    assert len(sent) == 2 and ledger["fatal"] is None
     too_big = "가" * (MAX_GENERATION_PAYLOAD_BYTES // 3 + 1000)
     with pytest.raises(ValueError, match="too large"):
         meter.parse(model="test", input=[{"role": "user", "content": too_big}], store=False, text_format=Payload)
-    assert len(sent) == 1 and len(ledger["attempts"]) == 1  # not sent, not counted as a call
+    assert len(sent) == 2 and len(ledger["attempts"]) == 2  # not sent, not counted as a call
     assert ledger["fatal"] == "GENERATION_PAYLOAD_TOO_LARGE"
     blocked = ledger["blocked_before_send"]
     assert blocked["role"] == "A3" and blocked["purpose"] == "grounding"

@@ -29,14 +29,15 @@ from .detailed_rubric import role_items, VERSION as RUBRIC_VERSION, SCORE_VERSIO
 from .execution_observations import grade_run as grade_execution_observations
 from .product_expectations import ExpectedMismatch, classify as classify_product_expectation
 from .range_oracle import RangeKey, grade as grade_range
+from .tc_overlap import tc_overlap
 from .openai_judge import JudgePacket, PayloadTooLarge, encode, judge_payload, scan_payload, _unique_json_fields
 from .judges import preview as judge_preview, evaluate as judge_evaluate
 from .claude_judge import (DESTINATION as CLAUDE_DESTINATION, MAX_CALLS as CLAUDE_MAX_CALLS, is_claude_model,
                            split_model as split_claude_model)
 from .v2_recorded import (child, digest, read, write, target_pin, inventory, execution_rows,
-                          finding_matches_execution, report_counts_match, handoff_checks)
+                          findings_match_execution, report_counts_match, handoff_checks)
 
-VERSION = "full-flow-0.26"
+VERSION = "full-flow-0.33"
 DEFAULT_SRS = "docs/01_PRODUCT_SRS.md"
 DEFAULT_PRODUCT_HTML = "product_baseline/virtual-controller.html"
 ROLES = ("A1", "A2", "A3", "A4")
@@ -495,6 +496,7 @@ def compact_evidence(source):
     seen = {}
     renumbered = {}
     direct_text = {}
+    long_text = {}
 
     def result_numbers(encoded):
         """P1 renumbers ER-001.. when it joins the TCs, so a raw TC differs from the saved one only there."""
@@ -502,10 +504,43 @@ def compact_evidence(source):
         slots = {number: f"ER-#{index}" for index, number in enumerate(order)}
         return re.sub(r"ER-\d{3,}", lambda m: slots[m.group()], encoded), order
 
-    def factor_text(value):
+    def shared_cells(line):
+        """full-flow-0.29: a table row whose first cells are word for word in a direct text keeps its ID and points there."""
+        cells = line.split(" | ")
+        for count in range(len(cells), 1, -1):
+            head = " | ".join(cells[:count])
+            if len(head.encode("utf-8")) < 200:
+                return line
+            for text, target in direct_text.items():
+                if text.count(f"| {head} |") == 1:  # whole cells only: a cut-off cell is not the same
+                    return " | ".join([cells[0], f"[앞 {count}칸은 같은 글: {'/'.join(target)}]", *cells[count:]])
+        return line
+
+    def split_json(text):
+        """full-flow-0.31: an indented JSON document inside prose, as its value. Only when it writes back to the same text."""
+        parts, start = [], 0
+        for found in re.finditer(r"(?m)^\{\n", text):
+            if found.start() < start:
+                continue
+            try:
+                value, end = json.JSONDecoder().raw_decode(text, found.start())
+            except ValueError:
+                continue
+            if end - found.start() >= 512 and json.dumps(value, ensure_ascii=False, indent=2) == text[found.start():end]:
+                parts += [text[start:found.start()], {"json_indent_2": value}]
+                start = end
+        return [part for part in [*parts, text[start:]] if part != ""]
+
+    def factor_text(value, path):
         # Mixed prose/JSON requests can embed an exact core value. Keep literal
         # separators and order; never normalize, summarize or infer equivalence.
-        parts = [value]
+        start, same_start = 0, []
+        for earlier, target in long_text.items():
+            end = os.path.commonprefix([earlier, value]).rfind("\n") + 1
+            if end > start and end >= 4096:  # P1's rewrite request repeats the first request and adds to it
+                start, same_start = end, [{"same_text_start_as": target, "characters": end}]
+        long_text.setdefault(value, path)
+        parts = same_start + split_json(value[start:])
         for text, target in sorted(direct_text.items(), key=lambda item: -len(item[0])):
             next_parts = []
             for part in parts:
@@ -519,8 +554,11 @@ def compact_evidence(source):
                     if fragment:
                         next_parts.append(fragment)
             parts = next_parts
-        if all(isinstance(part, str) for part in parts):
+        parts = ["\n".join(map(shared_cells, part.split("\n"))) if isinstance(part, str) else part for part in parts]
+        if parts == [value]:
             return value
+        parts = [{"json_indent_2": visit(part["json_indent_2"], path + ["evidence_text_parts", str(index), "json_indent_2"])}
+                 if isinstance(part, dict) and "json_indent_2" in part else part for index, part in enumerate(parts)]
         projected = {"evidence_text_parts": parts,
                      "raw_utf8_sha256": sha256(value.encode("utf-8")).hexdigest()}
         if len(encode(projected).encode("utf-8")) >= len(encode(value).encode("utf-8")):
@@ -546,7 +584,7 @@ def compact_evidence(source):
                 if direct:
                     direct_text.setdefault(value, path)
                 else:
-                    projected = factor_text(value)
+                    projected = factor_text(value, path)
                     if not isinstance(projected, str):
                         return projected
             seen.setdefault(encoded, path)
@@ -559,6 +597,7 @@ def compact_evidence(source):
 
 
 FIXED_TABLE_HEAD = "\n[새 기능 연결표]\n"
+EXECUTOR_FACTS_ID = "PRODUCT_INTERFACE/common"
 
 
 def request_evidence(call, raw_sha256=None):
@@ -715,11 +754,11 @@ def python_scores(run, checks, range_record=None, waiting=None, *, absent=frozen
             raise ValueError("Invalid findings")
         same_run = execution["run_id"] == analysis["run_id"] == report["run_id"] == run.name
         linked = (same_run and unique and findings == analysis_findings
-                  and all(finding_matches_execution(f, rows, execution.get("status")) for f in findings)
+                  and findings_match_execution(findings, rows, execution.get("status"))
                   and analysis.get("validation_execution_sha256") == digest(run / "validation_execution.json")
                   and report.get("analysis_sha256") == digest(run / "agent4_analysis.json"))
         if not linked:
-            assign("A4-03", False, "Run·TC·상태 또는 실행→보고 연결 불일치")
+            assign("A4-03", False, "Run·TC·상태 또는 실행→보고 연결 불일치(통과가 아닌 결과가 보고 항목에서 빠진 경우 포함)")
         for row in rows:
             files, hashes = row.get("evidence_files"), row.get("evidence_sha256")
             if files is None or hashes is None:
@@ -1025,6 +1064,11 @@ def execution_support(run, work, execution, *, code_references=(), trial_documen
     return result
 
 
+# About 10 KB per reported mismatch: 24,000 dropped the document exactly when there
+# were failures to explain (34,961 bytes, FLOW-20261226-070119-440aca).
+MAX_REVIEW_DOCUMENT_BYTES = 200_000
+
+
 def human_review_support(run):
     """The generated review document is guidance, not a human approval."""
     name = "사람_최종_검토_manifest.json"
@@ -1043,7 +1087,7 @@ def human_review_support(run):
         if not source.is_file() or not manifest.get(field) or digest(source) != manifest[field]:
             raise ValueError("Human review document source missing or unverified")
     source = safe_evidence_path(run, manifest["document_file"])
-    if source.stat().st_size > 24_000:
+    if source.stat().st_size > MAX_REVIEW_DOCUMENT_BYTES:
         return {"status": "UNAVAILABLE", "reason": "SIZE_LIMIT", "file": source.name,
                 "sha256": manifest["document_sha256"]}
     return {"status": "LINKED_DOCUMENT_NOT_APPROVAL", "file": source.name,
@@ -1290,6 +1334,11 @@ def collect_packets(run, work, spec, plan, checks, *, tc_group=None):
                 retained = {field: context[field] for field in (
                     "catalog", "compiler_recovery_facts", "execution_interface", "compiler_plan_facts")
                     if field in context}
+                # full-flow-0.29: P1 v2 files the executor facts (when it waits, what restoring
+                # compares) as a source document. Without them a TC looks like it lacks those steps.
+                for document in value.get("source_documents") or [] if isinstance(value, dict) else ():
+                    if document.get("source_id") == EXECUTOR_FACTS_ID:
+                        retained["execution_interface"] = json.loads(document["text"])
                 value = {"payload_omitted": "GROUNDING_BODY_NOT_ROLE_GENERATION",
                          "raw_artifact_sha256": digest(run / key)}
                 if retained:
@@ -1312,6 +1361,14 @@ def collect_packets(run, work, spec, plan, checks, *, tc_group=None):
         }
         if role == "A2":
             source["context"]["user_tc_reference"] = tc_reference
+            # A design that only reuses approved TCs has no new execution_spec, but its TCs run the same way.
+            reused = (docs.get("agent2_test_design.json") or {}).get("관련_기존_TC")
+            if ('"product-map-' in encode(artifact) or reused) and not any(
+                    "execution_interface" in (v.get("retained_reference_context") or {})
+                    for v in checkpoint_docs.values() if isinstance(v, dict)):
+                source["trace"]["execution_interface"] = (
+                    "UNAVAILABLE: 실행기가 언제 기다리고 무엇을 복원 비교하는지에 대한 설명을 찾지 못했습니다. "
+                    "그 설명이 있어야 알 수 있는 부족함은 단정하지 말고 확인할 수 없다고 적으세요.")
         if role in ("A2", "A3") and srs_ownership is not None:
             source["context"]["srs_source_ownership"] = srs_ownership
         if role in ("A2", "A3"):
@@ -1384,6 +1441,8 @@ def collect_packets(run, work, spec, plan, checks, *, tc_group=None):
             "context와 artifact는 직접 대조할 원문이며 참조로 대체하지 않습니다. "
             "다른 자료의 evidence_reference는 sources 루트에서 시작하는 동일 내용의 최초 위치입니다. "
             "evidence_text_parts는 문자열과 참조 원문을 순서대로 이어 붙이면 원래 요청문이 되며 raw_utf8_sha256은 원문 해시입니다. "
+            "same_text_start_as는 그 위치의 원래 요청문 처음부터 characters 글자까지와 똑같이 시작한다는 뜻이고, json_indent_2는 요청문에 두 칸 들여쓰기 JSON으로 적힌 값입니다. "
+            "'번호 | [앞 N칸은 같은 글: 위치]'는 번호를 포함한 앞 N칸이 그 위치의 같은 번호 줄과 글자까지 같다는 뜻이고, 그 뒤 칸은 그대로 적었습니다. 빠진 내용이 아닙니다. "
             "인용은 참조가 가리키는 실제 값의 source_id와 path를 사용합니다. "
             "parsed_json은 실제 요청 JSON의 파싱 값이며 원본 문자열 해시는 raw_utf8_sha256입니다. "
             "payload_omitted인 근거 검토 요청은 본문 대신 원본 파일 해시·호출 메타데이터를 제공합니다. "
@@ -1553,6 +1612,8 @@ def run_flow(target, spec, config_root, output_root, approval_sha256, *, worker=
                 row["range_oracle"] = range_oracle_record(run, plan["range_key"])
             row["python_evaluation"] = python_scores(run, row["checks"], row.get("range_oracle"),
                                                      waiting=row["waiting_for_user"])
+            if (run / "agent2_test_design.json").is_file():
+                row["tc_overlap"] = tc_overlap(read(run / "agent2_test_design.json"))
             observed = {}
             observation_grade = grade_execution_observations(run, observations=observed)
             row["product_expectation"] = classify_product_expectation(

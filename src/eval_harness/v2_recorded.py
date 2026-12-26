@@ -256,6 +256,19 @@ def source_quote_grounded(condition, request, analysis, srs, manifest):
     return False
 
 
+def findings_match_execution(findings, rows, execution_status=None):
+    """Both ways: each finding matches its row, and no result other than PASSED is left out.
+
+    A run-level finding (no test_id) covers only what never ran: the environment check and SKIPPED rows.
+    """
+    reported = {finding.get("test_id") for finding in findings}
+
+    def covered(row):
+        return (row["status"] == "PASSED" or row.get("test_id", row.get("tc_id")) in reported
+                or None in reported and (row["status"] == "SKIPPED" or row.get("source") == "ENVIRONMENT_PRECHECK"))
+    return all(finding_matches_execution(f, rows, execution_status) for f in findings) and all(map(covered, rows))
+
+
 def finding_matches_execution(finding, rows, execution_status=None):
     """A run-level lack of product evidence must not invent a failed TC."""
     by_id = {row["test_id"]: row for row in rows}
@@ -370,7 +383,7 @@ def evaluate(run: Path, case: Case) -> dict:
         check("A4.RECOMMENDATION", report["recommendation"] == analysis["recommendation"] == case.expected_recommendation, "제품 실패/정보 부족을 올바르게 사람 검토로 보낼 수 있음")
         findings = object_list(report.get("검토_항목", []))
         analysis_findings = object_list(analysis.get("검토_항목", []))
-        check("A4.FINDING_LINK", findings == analysis_findings and all(finding_matches_execution(f, rows, execution.get("status")) for f in findings), "시험별 근거와 제품 결과 없음·환경 차단의 실행 단위 근거 부족을 대조. 보류 정답 여부는 사례 기준과 별도 비교")
+        check("A4.FINDING_LINK", findings == analysis_findings and findings_match_execution(findings, rows, execution.get("status")), "시험별 근거와 제품 결과 없음·환경 차단의 실행 단위 근거 부족을 대조. 보류 정답 여부는 사례 기준과 별도 비교")
         check("A4.FINDINGS", sorted(f["category"] for f in findings) == sorted(case.expected_finding_categories), "사례별 예상 분류와 대조. 독립 원인 정확도 측정은 아님")
         check("E2E.GAPS", len(report.get("제외된_정보_부족", [])) == case.expected_gap_count, "정보 부족을 보고에서 누락하지 않았는지 확인")
         for retained in handoff_checks(dict(zip(("agent1_change_analysis.json", "agent2_test_design.json",

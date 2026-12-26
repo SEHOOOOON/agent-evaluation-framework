@@ -23,7 +23,9 @@ _FOREIGN_SCRIPT_RUN = re.compile(
 JUDGE_TIMEOUT_SECONDS = 600
 DEFAULT_JUDGE_MODEL = "gpt-6.1-sol"
 # Local evidence budget, not a model context-window or API service limit.
-MAX_JUDGE_PAYLOAD_BYTES = 500_000
+# 2026-12-26 user decision: 500,000 -> 600,000 (an Agent 2 rewrite no longer fitted).
+MAX_JUDGE_PAYLOAD_BYTES = 600_000
+SHARE_REPEATS_ABOVE_BYTES = 500_000  # unchanged, so material that fitted before is sent exactly as before
 SAME_ABOVE = 60  # bytes; a shorter value costs about as much as the note that replaces it
 SAME_NOTE = ('같은 내용이 다시 나오면 {"same_as":"E3"}처럼 처음 나온 근거 번호만 적었습니다. "E3~E7"은 E3부터 E7까지 전체와 '
              '같다는 뜻입니다. 빠진 내용이 아닙니다. ids는 이 자리의 근거 번호이고, 인용할 때는 이 자리의 번호를 쓰세요.')
@@ -351,7 +353,7 @@ def judge_payload(packet: JudgePacket, model: str):
             payload.pop("scoring_rubric")
     encoded_payload = encode(payload)
     payload_bytes = len(encoded_payload.encode("utf-8"))
-    if payload_bytes > MAX_JUDGE_PAYLOAD_BYTES:
+    if payload_bytes > min(SHARE_REPEATS_ABOVE_BYTES, MAX_JUDGE_PAYLOAD_BYTES):
         # Nothing is dropped: a repeated value points to its first evidence number. Packets
         # within the limit keep the exact input earlier scores were made from.
         shared = dict(payload, sources=share_repeats(numbered), repeat_note=SAME_NOTE)

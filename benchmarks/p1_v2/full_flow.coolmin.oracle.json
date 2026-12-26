@@ -1,0 +1,176 @@
+{
+ "case_id": "V2-COOL-MIN",
+ "status": "DRAFT",
+ "human_reviewed": false,
+ "author": "benchmarks/p1_v2/rules.json 요청 8 (TC를 보기 전에 정한 초안)",
+ "request_sha256": "75818aa6c492880ec210ebd398569a02f54cf1373fd9698a177a32a8be00bc87",
+ "note": "need가 '필수'인 규칙만 빠지면 잘못이다. '권장'은 빠져도 그것만으로 잘못이 아니다. '사람 확인'은 정답을 정하지 않았다.",
+ "expectations": [
+  {
+   "role": "A2",
+   "id": "S8-01",
+   "need": "필수",
+   "kind": "되는 경우",
+   "requirements": [
+    "REQ-TEMP-001"
+   ],
+   "quote": "냉방(COOL)의 설정 온도 범위를 20~30°C로 바꿉니다.",
+   "given": "냉방 장비, 제어 패널",
+   "when": "20°C로 맞추고 적용",
+   "then": "카드와 내부 설정 온도 20°C",
+   "must_stay": "",
+   "current_screen": "일치",
+   "note": ""
+  },
+  {
+   "role": "A2",
+   "id": "S8-02",
+   "need": "필수",
+   "kind": "막히는 경우",
+   "requirements": [
+    "REQ-TEMP-001"
+   ],
+   "quote": "제어 패널은 값이 그대로이고",
+   "given": "냉방 20°C 장비, 제어 패널",
+   "when": "온도를 더 내리고 적용",
+   "then": "19°C로 내려가지 않음",
+   "must_stay": "설정 온도 20°C",
+   "current_screen": "불일치가 정상",
+   "note": ""
+  },
+  {
+   "role": "A2",
+   "id": "S8-03",
+   "need": "필수",
+   "kind": "되는 경우",
+   "requirements": [
+    "REQ-TEMP-001",
+    "REQ-SCH-001"
+   ],
+   "quote": "냉방(COOL)의 설정 온도 범위를 20~30°C로 바꿉니다.",
+   "given": "모드를 냉방으로 고른 예약",
+   "when": "설정 온도 20°C로 예약 만들기",
+   "then": "예약이 만들어짐",
+   "must_stay": "",
+   "current_screen": "일치",
+   "note": ""
+  },
+  {
+   "role": "A2",
+   "id": "S8-04",
+   "need": "필수",
+   "kind": "막히는 경우",
+   "requirements": [
+    "REQ-TEMP-001",
+    "REQ-SCH-002"
+   ],
+   "quote": "예약은 만들어지지 않으며",
+   "given": "모드를 냉방으로 고른 예약",
+   "when": "설정 온도 19°C로 예약 만들기",
+   "then": "예약이 만들어지지 않음",
+   "must_stay": "예약 목록",
+   "current_screen": "불일치가 정상",
+   "note": ""
+  },
+  {
+   "role": "A2",
+   "id": "S8-05",
+   "need": "필수",
+   "kind": "되는 경우",
+   "requirements": [
+    "REQ-TEMP-001",
+    "REQ-API-002"
+   ],
+   "quote": "냉방(COOL)의 설정 온도 범위를 20~30°C로 바꿉니다.",
+   "given": "냉방 장비",
+   "when": "API로 설정 온도 20°C 요청",
+   "then": "받아들이고 처리 뒤 20°C",
+   "must_stay": "",
+   "current_screen": "일치",
+   "note": ""
+  },
+  {
+   "role": "A2",
+   "id": "S8-06",
+   "need": "필수",
+   "kind": "막히는 경우",
+   "requirements": [
+    "REQ-TEMP-001",
+    "REQ-API-002"
+   ],
+   "quote": "API는 400 BAD_REQUEST입니다.",
+   "given": "냉방 장비",
+   "when": "API로 설정 온도 19°C 요청",
+   "then": "400 BAD_REQUEST",
+   "must_stay": "장비 설정 온도",
+   "current_screen": "불일치가 정상",
+   "note": ""
+  },
+  {
+   "role": "A2",
+   "id": "S8-07",
+   "need": "필수",
+   "kind": "그대로여야 하는 경우",
+   "requirements": [
+    "REQ-TEMP-001"
+   ],
+   "quote": "난방 확인은 바뀌지 않은 하한 16°C로 합니다.",
+   "given": "난방 장비",
+   "when": "설정 온도 16°C로 맞추고 적용",
+   "then": "16°C로 적용됨",
+   "must_stay": "",
+   "current_screen": "일치",
+   "note": "요청 원문은 확인할 곳을 정하지 않아 패널·예약·API 가운데 하나면 필수를 채운 것으로 본다."
+  },
+  {
+   "role": "A2",
+   "id": "S8-08",
+   "need": "권장",
+   "kind": "그대로여야 하는 경우",
+   "requirements": [
+    "REQ-TEMP-001"
+   ],
+   "quote": "냉방(COOL)의 설정 온도 범위를 20~30°C로 바꿉니다.",
+   "given": "냉방 장비",
+   "when": "30°C 적용과 31°C 시도",
+   "then": "30°C는 되고 31°C는 막힘",
+   "must_stay": "",
+   "current_screen": "일치",
+   "note": ""
+  },
+  {
+   "role": "A2",
+   "id": "S8-09",
+   "need": "사람 확인",
+   "kind": "막히는 경우",
+   "requirements": [
+    "REQ-TEMP-001",
+    "REQ-API-002"
+   ],
+   "quote": "냉방 장비의 설정 온도를 바꾸는 API 요청",
+   "given": "냉방이 아닌 장비",
+   "when": "API로 냉방과 19°C를 한 번에 요청",
+   "then": "요청에 정해져 있지 않음",
+   "must_stay": "",
+   "current_screen": "정하지 않음",
+   "note": ""
+  },
+  {
+   "role": "A2",
+   "id": "S8-10",
+   "need": "사람 확인",
+   "kind": "막히는 경우",
+   "requirements": [
+    "REQ-TEMP-001",
+    "REQ-SCH-001"
+   ],
+   "quote": "냉방(COOL)의 설정 온도 범위를 20~30°C로 바꿉니다.",
+   "given": "화면 단위가 °F",
+   "when": "68°F보다 낮은 값 입력",
+   "then": "요청에 °F 기준이 적혀 있지 않음(20°C는 68°F)",
+   "must_stay": "",
+   "current_screen": "정하지 않음",
+   "note": ""
+  }
+ ]
+}

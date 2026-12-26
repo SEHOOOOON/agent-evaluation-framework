@@ -1,0 +1,107 @@
+{
+ "case_id": "V2-CMD",
+ "status": "DRAFT",
+ "human_reviewed": false,
+ "author": "benchmarks/p1_v2/rules.json 요청 7 (TC를 보기 전에 정한 초안)",
+ "request_sha256": "20cc3a9a80a8e18921a3c7e1d84ad42fd686a86a480f65a06c0eeea9fa25f4ff",
+ "note": "need가 '필수'인 규칙만 빠지면 잘못이다. '권장'은 빠져도 그것만으로 잘못이 아니다. '사람 확인'은 정답을 정하지 않았다.",
+ "expectations": [
+  {
+   "role": "A2",
+   "id": "S7-01",
+   "need": "필수",
+   "kind": "되는 경우",
+   "requirements": [
+    "REQ-CMD-003"
+   ],
+   "quote": "응답한 2대만 운전으로 바뀌고 응답하지 않은 1대는 정지로 남습니다.",
+   "given": "정지 장비 3대 선택, 1대는 응답하지 않음",
+   "when": "제어 패널에서 운전 적용",
+   "then": "응답한 2대는 운전",
+   "must_stay": "응답하지 않은 1대는 정지",
+   "current_screen": "일치",
+   "note": ""
+  },
+  {
+   "role": "A2",
+   "id": "S7-02",
+   "need": "필수",
+   "kind": "되는 경우",
+   "requirements": [
+    "REQ-CMD-003"
+   ],
+   "quote": "안내에 보낸 대수, 응답하지 않은 대수, 그 장비 이름이 나옵니다.",
+   "given": "S7-01과 같음",
+   "when": "제어 패널에서 운전 적용",
+   "then": "안내에 3대, 1대, 응답하지 않은 장비 이름",
+   "must_stay": "",
+   "current_screen": "일치",
+   "note": ""
+  },
+  {
+   "role": "A2",
+   "id": "S7-03",
+   "need": "필수",
+   "kind": "되는 경우",
+   "requirements": [
+    "REQ-CMD-003"
+   ],
+   "quote": "N은 실제로 명령을 보낸 장비 수(잠김 등으로 막힌 장비·처리 중이라 뺀 장비는 셈에서 뺌).",
+   "given": "고른 장비에 막힌 장비(잠김 등)나 처리 중 장비가 있고 1대는 응답하지 않음",
+   "when": "제어 패널에서 적용",
+   "then": "안내의 N에 막힌 장비와 뺀 장비가 들어가지 않음",
+   "must_stay": "막히거나 뺀 장비의 상태",
+   "current_screen": "일치",
+   "note": ""
+  },
+  {
+   "role": "A2",
+   "id": "S7-04",
+   "need": "권장",
+   "kind": "되는 경우",
+   "requirements": [
+    "REQ-CMD-004"
+   ],
+   "quote": "카드에 '응답 없음'이 생기고, 다음 성공·재부팅 끝에 사라집니다.",
+   "given": "응답하지 않은 장비가 생김",
+   "when": "카드 확인, 다음 명령 성공",
+   "then": "'응답 없음' 표시가 생겼다가 성공 뒤 사라짐",
+   "must_stay": "",
+   "current_screen": "일치",
+   "note": ""
+  },
+  {
+   "role": "A2",
+   "id": "S7-05",
+   "need": "권장",
+   "kind": "되는 경우",
+   "requirements": [
+    "REQ-CMD-003",
+    "REQ-NOTIFY-001"
+   ],
+   "quote": "일부만 처리된 명령은 전체 성공으로 안내하지 않습니다.",
+   "given": "고른 장비가 모두 응답하지 않음",
+   "when": "제어 패널에서 적용",
+   "then": "성공으로 안내하지 않음",
+   "must_stay": "모든 장비의 상태",
+   "current_screen": "일치",
+   "note": ""
+  },
+  {
+   "role": "A2",
+   "id": "S7-06",
+   "need": "권장",
+   "kind": "그대로여야 하는 경우",
+   "requirements": [
+    "REQ-BATCH-002"
+   ],
+   "quote": "실행 전후 비대상·차단·응답 없음 대상의 관련 상태값이 같습니다.",
+   "given": "고르지 않은 장비가 있음",
+   "when": "제어 패널에서 적용",
+   "then": "대상만 바뀜",
+   "must_stay": "고르지 않은 장비의 상태",
+   "current_screen": "일치",
+   "note": ""
+  }
+ ]
+}

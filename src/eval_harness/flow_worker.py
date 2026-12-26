@@ -20,9 +20,12 @@ from .v2_recorded import digest, read, write
 # cut off a full-size A2 design response (FLOW-20261015-104803-e84cbf).
 GENERATION_TIMEOUT_SECONDS = 600
 # A complete single-TC Agent 3 review was 251,361 bytes (FLOW-20261017-073532-43e9b8,
-# 1,018 sources) and was blocked by the former 250,000 cap. Same bound as the
-# judge input (MAX_JUDGE_PAYLOAD_BYTES); content is never truncated to fit.
-MAX_GENERATION_PAYLOAD_BYTES = 500_000
+# 1,018 sources) and was blocked by the former 250,000 cap. P1 has no cap of its
+# own: its ordinary Agent 2 rewrite (first input + previous design) was 529,466
+# bytes (FLOW-20261226-062042-171ff7), so 500,000 stopped P1 for a reason that is
+# not P1's. This only stops runaway requests; it is not the judge input bound
+# (MAX_JUDGE_PAYLOAD_BYTES is separate). Content is never truncated to fit.
+MAX_GENERATION_PAYLOAD_BYTES = 1_000_000
 
 
 class MeteredResponses:

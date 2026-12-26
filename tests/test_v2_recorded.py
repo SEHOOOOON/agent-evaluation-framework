@@ -196,6 +196,17 @@ def test_representative_reporting_outcomes(tmp_path, scenario):
     assert failures == (['A4.RECOMMENDATION'] if scenario == 'false_success' else [])
 
 
+def test_run_level_hold_does_not_cover_a_failed_tc():
+    from eval_harness.v2_recorded import findings_match_execution
+    hold = dict(category='INSUFFICIENT_EVIDENCE', test_id=None, status=None, evidence_files=[])
+    env = dict(test_id='ENV', source='ENVIRONMENT_PRECHECK', status='EXECUTION_ERROR')
+    skipped = dict(test_id='TC-REG', source='EXISTING_REGRESSION', status='SKIPPED')
+    failed = dict(test_id='TC-NEW', source='NEW_AUTOMATION_CANDIDATE', status='ASSERTION_FAILED')
+    assert findings_match_execution([hold], [env, skipped], 'BLOCKED')
+    assert not findings_match_execution([hold], [env, skipped, failed], 'BLOCKED')
+    assert not findings_match_execution([], [env, skipped], 'BLOCKED')
+
+
 def test_run_level_hold_requires_matching_execution_records():
     finding = dict(category='INSUFFICIENT_EVIDENCE', test_id=None, status=None, evidence_files=[])
     env = dict(test_id='ENV', source='ENVIRONMENT_PRECHECK', status='EXECUTION_ERROR')

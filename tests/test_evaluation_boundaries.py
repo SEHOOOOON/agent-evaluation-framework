@@ -154,6 +154,24 @@ def test_finding_source_and_requirements_are_not_inferred(tmp_path, mutation):
     assert grade(run)["A4-03"]["verdict"] == ("REVIEW" if mutation.startswith("missing") else "FAIL")
 
 
+@pytest.mark.parametrize("status", ["ASSERTION_FAILED", "EXECUTION_ERROR", "TIMEOUT", "SKIPPED"])
+def test_a_result_that_did_not_pass_must_be_in_the_report(tmp_path, status):
+    run, execution, analysis, report = saved_run(tmp_path)
+    row = execution["candidate_results"][0]
+    row["status"] = status
+    write(run / "validation_execution.json", execution)
+    finding = dict(test_id=row["test_id"], status=status, source=row["source"],
+                   requirement_ids=row["requirement_ids"], evidence_files=row["evidence_files"])
+    for findings, verdict in (([finding], "PASS"), ([], "FAIL")):
+        analysis.update(status_counts={status: 1}, 검토_항목=findings,
+                        validation_execution_sha256=digest(run / "validation_execution.json"))
+        write(run / "agent4_analysis.json", analysis)
+        report.update(status_counts={status: 1}, 검토_항목=findings, analysis_sha256=digest(run / "agent4_analysis.json"))
+        write(run / "final_report.json", report)
+        assert grade(run)["A4-01"]["verdict"] == "PASS"
+        assert grade(run)["A4-03"]["verdict"] == verdict
+
+
 def handoff_files():
     gap = "요청한 알림 색상이 미정"
     question = "목표 알림 색상은 무엇인가요?"
@@ -544,6 +562,69 @@ def _expanded_source(source):
     return expand(source)
 
 
+def test_rewrite_request_is_shown_once_and_can_be_put_back_together():
+    import json
+    """2026-12-26: an Agent 2 rewrite repeated the whole first request and the previous design (732 KB)."""
+    from eval_harness.full_flow import compact_evidence
+    design = {"test_cases": [{"tc_id": f"TC-{i}", "steps": [f"{i}번 확인 " * 60]} for i in range(3)]}
+    earlier = {"test_cases": [*design["test_cases"][:2], {"tc_id": "TC-2", "steps": ["처음 설계 " * 60]}]}
+    first = "[요청]\n" + "".join(f"규칙 {i}\n" for i in range(900))
+    second = first + "[이전 설계]\n" + json.dumps(earlier, ensure_ascii=False, indent=2) + "\n[고칠 것]\n- 하나"
+    odd = "[다른 글]\n" + json.dumps(earlier, ensure_ascii=False, indent=2).replace('": ', '":  ', 1)
+    source = {"artifact": {"design": design}, "trace": {"calls": [first, second, odd]}}
+    result = compact_evidence(source)
+    calls = result["trace"]["calls"]
+    parts = calls[1]["evidence_text_parts"]
+    def text(parts):
+        at = lambda path: at(path[:-1])[int(path[-1]) if path[-1].isdigit() else path[-1]] if path else source
+        return "".join(part if isinstance(part, str) else at(part["evidence_reference"]) for part in parts)
+    assert calls[0] == first
+    assert text(calls[2]["evidence_text_parts"]) == odd  # JSON that would not write back the same is never parsed
+    assert parts[0] == {"same_text_start_as": ["trace", "calls", "0"], "characters": len(first)}
+    shown = parts[2]["json_indent_2"]["test_cases"]
+    assert shown[0] == {"evidence_reference": ["artifact", "design", "test_cases", "0"]}
+    assert shown[2] == earlier["test_cases"][2]  # what the rewrite changed stays readable
+    whole = {"test_cases": [design["test_cases"][0], design["test_cases"][1], shown[2]]}
+    assert first[:parts[0]["characters"]] + parts[1] + json.dumps(whole, ensure_ascii=False, indent=2) + parts[3] == second
+
+
+def test_table_row_already_in_the_srs_points_to_it_and_a_changed_row_stays():
+    from eval_harness.full_flow import compact_evidence
+    rows = [f"REQ-X-00{i} | " + f"요구 {i} " * 30 + "| " + f"기준 {i} " * 30 for i in (1, 2)]
+    srs = "# SRS\n" + "\n".join(f"| {row} |" for row in rows)
+    changed = rows[1].replace("기준 2", "기준 9", 1)
+    request = "\n".join(["[표]", rows[0] + " | 관련: REQ-Y", changed + " | 관련: 없음", rows[0][:-9]])
+    result = compact_evidence({"context": {"srs": srs}, "trace": {"text": request}})
+    text = "".join(result["trace"]["text"]["evidence_text_parts"])
+    assert result["context"]["srs"] == srs
+    assert "REQ-X-001 | [앞 3칸은 같은 글: context/srs] | 관련: REQ-Y" in text
+    assert rows[0].split(" | ")[2][:-9] in text  # a row P1 cut short is not "the same"
+    assert "기준 9" in text  # a row that differs is never replaced as a whole
+
+
+@pytest.mark.parametrize("facts, reuse", [(True, False), (False, False), (False, True)])
+def test_executor_facts_reach_the_a2_judge_or_are_named_missing(tmp_path, facts, reuse):
+    run = tmp_path / "RUN-FACTS"
+    write(run / "request.json", {"description": "요청"})
+    (run / "srs_snapshot.md").write_text("SRS", encoding="utf-8")
+    write(run / "run_manifest.json", {"run_id": run.name, "handoff_status": "CONTINUE"})
+    write(run / "agent2_test_design.json", {"test_cases": [], "관련_기존_TC": [{"tc_id": "TC-OLD"}]} if reuse else {
+        "test_cases": [{"tc_id": "TC-Z", "execution_spec": {"binding_contract": "product-map-1.0"}}]})
+    documents = [{"source_id": "SRS/ANY", "text": "본문"}]
+    if facts:
+        documents.append({"source_id": "PRODUCT_INTERFACE/common", "text": '{"timing": "끝나기를 기다립니다"}'})
+    write(run / "agent2_grounding_input_attempt_1.json", {"context": {}, "source_documents": documents})
+    spec = FlowSpec(case_id="FACTS", request="request.json", oracle="oracle.json", generation_model="offline", judge_model="offline")
+    trace = collect_packets(run, tmp_path, spec, {"request": {"description": "요청"}, "oracle": {"status": "DRAFT"},
+                                                  "target_commit": "local"}, [])["A2"].sources["trace"]
+    saved = trace["checkpoints_and_attempts"]["agent2_grounding_input_attempt_1.json"]
+    if facts:
+        assert saved["retained_reference_context"] == {"execution_interface": {"timing": "끝나기를 기다립니다"}}
+        assert "execution_interface" not in trace
+    else:
+        assert trace["execution_interface"].startswith("UNAVAILABLE")
+
+
 @pytest.mark.parametrize("layout", ["root", "nested"])
 def test_all_stage_context_and_status_records_reach_owner(tmp_path, layout):
     from eval_harness.full_flow import comparison_snapshot
@@ -643,14 +724,14 @@ def test_collection_does_not_silently_discard_or_substitute_input(tmp_path, faul
         assert packet.sources["trace"]["evidence_delivery"]["json_files"]["new_output.json"] == "LOCAL_ONLY_NOT_ROLE_INPUT"
 
 
-@pytest.mark.parametrize("fault", [None, "run", "stage", "hash", "source", "path", "size"])
+@pytest.mark.parametrize("fault", [None, "three_failures", "run", "stage", "hash", "source", "path", "size"])
 def test_human_review_document_is_linked_guidance_not_approval(tmp_path, fault):
-    from eval_harness.full_flow import human_review_support
+    from eval_harness.full_flow import human_review_support, MAX_REVIEW_DOCUMENT_BYTES
     run = tmp_path / "RUN-HUMAN"
     write(run / "final_report.json", {"run_id": run.name})
     write(run / "validation_execution.json", {"run_id": run.name})
     doc = run / "사람_최종_검토.md"
-    doc.write_text("x" * 24001 if fault == "size" else "사람이 등록 여부를 결정하세요.", encoding="utf-8")
+    doc.write_text("x" * (MAX_REVIEW_DOCUMENT_BYTES + 1) if fault == "size" else "x" * 34_961 if fault == "three_failures" else "사람이 등록 여부를 결정하세요.", encoding="utf-8")
     manifest = {"run_id": "OTHER" if fault == "run" else run.name,
                 "stage": "APPROVAL" if fault == "stage" else "HUMAN_FINAL_REVIEW_DOCUMENT",
                 "document_file": "../secret.md" if fault == "path" else doc.name,
@@ -658,13 +739,13 @@ def test_human_review_document_is_linked_guidance_not_approval(tmp_path, fault):
                 "final_report_sha256": "0" * 64 if fault == "source" else digest(run / "final_report.json"),
                 "validation_execution_sha256": digest(run / "validation_execution.json")}
     write(run / "사람_최종_검토_manifest.json", manifest)
-    if fault and fault != "size":
+    if fault not in (None, "size", "three_failures"):
         with pytest.raises(ValueError):
             human_review_support(run)
     else:
         result = human_review_support(run)
         assert result["status"] == ("UNAVAILABLE" if fault == "size" else "LINKED_DOCUMENT_NOT_APPROVAL")
-        assert ("content" in result) == (fault is None)
+        assert ("content" in result) == (fault != "size")
 
 
 def test_linked_json_is_not_silently_dropped(tmp_path, monkeypatch):
