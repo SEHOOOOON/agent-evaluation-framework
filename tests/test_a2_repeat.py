@@ -64,6 +64,8 @@ def test_execute_reuses_agent1_and_copies_only_agent2_outputs(stored, tmp_path):
         run = work / "p1/runs" / config["run_id"]
         seen.append(sorted(p.name for p in run.iterdir()))
         assert config["mode"] == "AGENT2_REPEAT" and config["generation_limit"] == 4
+        # P1 waits up to 1,200 s for one answer; four calls must fit before the worker is stopped.
+        assert config["trial_timeout_seconds"] >= 4 * 1200
         write(work / "call_ledger.json", {"attempts": [{"role": "A2", "usage": {"input_tokens": 1}}] * 2})
         write(run / "agent2_test_design.json", {"test_cases": []})
         write(run / "checkpoint2.json", {"status": "PASS"})
