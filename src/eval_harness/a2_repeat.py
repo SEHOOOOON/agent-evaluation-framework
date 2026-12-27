@@ -24,7 +24,7 @@ from .range_oracle import RangeKey, grade as grade_range
 from .rejudge import _extract, _trial
 from .v2_recorded import digest, read, write
 
-VERSION = "a2-repeat-1.1"
+VERSION = "a2-repeat-1.2"
 # Agent 2 writes once, may rewrite once, and each is reviewed once.
 CALLS_PER_REPETITION = 4
 MAX_TIMES = 5
@@ -125,7 +125,7 @@ def execute(flow: Path, trial: int, target: Path, times: int, approval_sha256: s
                     raise ValueError("Agent 1 file changed after preview")
             shutil.rmtree(stored)
             config = dict(mode="AGENT2_REPEAT", run_id=record["run_id"], generation_model=plan["generation_model"],
-                          generation_limit=CALLS_PER_REPETITION, generation_max_output_tokens=24000,
+                          generation_limit=CALLS_PER_REPETITION, generation_max_output_tokens=None,
                           seen_response_ids=[], trial_timeout_seconds=1800)
             row["status"] = "STARTED"
             outcome = worker(work, config)

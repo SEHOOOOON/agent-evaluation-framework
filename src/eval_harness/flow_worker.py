@@ -9,6 +9,7 @@ import inspect
 import json
 import os
 from pathlib import Path
+import socket
 import sys
 from types import SimpleNamespace
 
@@ -16,8 +17,8 @@ from .openai_judge import encode, scan_payload
 from .practice import FileClient
 from .v2_recorded import digest, read, write
 
-# Same as the OpenAI SDK default that P1 uses when run on its own. A 120 s cap
-# cut off a full-size A2 design response (FLOW-20261015-104803-e84cbf).
+# The OpenAI SDK default, used when P1 names no limit of its own (see request_timeout).
+# A 120 s cap cut off a full-size A2 design response (FLOW-20261015-104803-e84cbf).
 GENERATION_TIMEOUT_SECONDS = 600
 # A complete single-TC Agent 3 review was 251,361 bytes (FLOW-20261017-073532-43e9b8,
 # 1,018 sources) and was blocked by the former 250,000 cap. P1 has no cap of its
@@ -29,7 +30,7 @@ MAX_GENERATION_PAYLOAD_BYTES = 1_000_000
 
 
 class MeteredResponses:
-    def __init__(self, client, role, work, ledger, limit, seen, max_output_tokens=24000, purpose="generation"):
+    def __init__(self, client, role, work, ledger, limit, seen, max_output_tokens=None, purpose="generation"):
         self.client, self.role, self.work = client, role, work
         self.ledger, self.limit, self.seen = ledger, limit, seen
         self.max_output_tokens = max_output_tokens
@@ -39,7 +40,8 @@ class MeteredResponses:
         write(self.work / "call_ledger.json", self.ledger)
 
     def parse(self, **kwargs):
-        kwargs = dict(kwargs, max_output_tokens=self.max_output_tokens)
+        if self.max_output_tokens is not None:  # P1 sends no cap of its own
+            kwargs = dict(kwargs, max_output_tokens=self.max_output_tokens)
         if self.ledger.get("fatal"):
             raise RuntimeError("Further generation calls blocked")
         if len(self.ledger["attempts"]) >= self.limit:
@@ -102,6 +104,11 @@ class MeteredResponses:
             self.persist()
 
 
+def request_timeout():
+    """P1's own limit for one request, so P2 never ends an answer that P1 alone would wait for."""
+    return getattr(sys.modules.get("qa_pipeline_io"), "MODEL_TIMEOUT_SECONDS", GENERATION_TIMEOUT_SECONDS)
+
+
 def generation_client(key, work, ledger, *, transport=None):
     import httpx
     from openai import OpenAI
@@ -115,8 +122,15 @@ def generation_client(key, work, ledger, *, transport=None):
             "role": ledger["attempts"][-1]["role"], "status": "SEND_ATTEMPT",
             "time": datetime.now(timezone.utc).isoformat()})
         write(work / "call_ledger.json", ledger)
+    if transport is None:
+        # An Agent 2 design can take over 10 minutes with nothing on the wire. The OpenAI SDK leaves
+        # TCP keep-alive off (the Anthropic one turns it on), so a router could drop the connection.
+        transport = httpx.HTTPTransport(trust_env=False, socket_options=[
+            (socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1),
+            *((socket.IPPROTO_TCP, getattr(socket, name), 60)
+              for name in ("TCP_KEEPIDLE", "TCP_KEEPINTVL") if hasattr(socket, name))])
     return OpenAI(api_key=key, base_url="https://api.openai.com/v1", max_retries=0,
-                  timeout=GENERATION_TIMEOUT_SECONDS,
+                  timeout=request_timeout(),
                   http_client=httpx.Client(transport=transport, trust_env=False,
                                            follow_redirects=False, event_hooks={"request": [on_request]}))
 

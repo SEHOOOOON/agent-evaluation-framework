@@ -20,11 +20,10 @@ import zipfile
 from . import practice
 from .full_flow import ROLES, FlowSpec, collect_packets, judge_parts
 from .openai_judge import encode
-from .claude_judge import MAX_CALLS as CLAUDE_MAX_CALLS, is_claude_model
 from .judges import evaluate, preview as judge_preview
 from .v2_recorded import digest, inventory, read, write
 
-VERSION = "rejudge-flow-1.2"
+VERSION = "rejudge-flow-1.3"
 MAX_ARCHIVE_BYTES = 500_000_000
 MAX_MEMBERS = 50_000
 
@@ -57,7 +56,7 @@ def _extract(archive: Path, destination: Path):
         bundle.extractall(destination)
 
 
-def _packets(flow: Path, trial: int, roles, work: Path, model=None):
+def _packets(flow: Path, trial: int, roles, work: Path, model):
     record, plan, archive = _trial(flow, trial)
     _extract(archive, work)
     run = work / "p1" / "runs" / record["run_id"]
@@ -66,20 +65,10 @@ def _packets(flow: Path, trial: int, roles, work: Path, model=None):
     spec = FlowSpec.model_validate(plan["spec"])
     packets = collect_packets(run, work, spec, plan, record.get("checks") or [])
     missing = [r for r in roles if r not in packets]
-    chosen = {r: [packets[r]] for r in roles if r in packets}
-    if model == practice.JUDGE_MODEL:
-        chosen = {r: judge_parts(run, work, spec.model_copy(update={"judge_model": model}), plan,
-                                 record.get("checks") or [], r, packet) for r, [packet] in chosen.items()}
+    # One role: usually one packet, several when the evidence had to be grouped by TC.
+    chosen = {r: judge_parts(run, work, spec.model_copy(update={"judge_model": model}), plan,
+                             record.get("checks") or [], r, packets[r]) for r in roles if r in packets}
     return record, archive, spec, chosen, missing
-
-
-def _preview(parts, model):
-    """One role: usually one packet, several when practice evidence had to be grouped by TC."""
-    infos = [judge_preview(part, model) for part in parts]
-    if len(infos) == 1:
-        return infos[0]
-    return dict(infos[0], payload_bytes=max(i["payload_bytes"] for i in infos), parts=len(infos),
-                approval_sha256=sha256(encode([i["approval_sha256"] for i in infos]).encode("utf-8")).hexdigest())
 
 
 def make_preview(flow: Path, trial: int, roles, model: str | None = None):
@@ -93,11 +82,12 @@ def make_preview(flow: Path, trial: int, roles, model: str | None = None):
         rows = {}
         for role, packet in packets.items():
             try:
-                info = _preview(packet, model)
+                info = judge_preview(packet, model)
                 rows[role] = dict(status="READY", approval_sha256=info["approval_sha256"],
+                                  maximum_calls=0 if model == practice.JUDGE_MODEL else info["maximum_calls"],
                                   payload_bytes=info["payload_bytes"],
                                   payload_limit_bytes=info["payload_limit_bytes"],
-                                  rubric_items=len(packet[0].rubric), **({"parts": info["parts"]} if "parts" in info else {}))
+                                  rubric_items=len(packet[0].rubric), **({"parts": len(packet)} if len(packet) > 1 else {}))
             except ValueError as exc:
                 # e.g. payload over the judge limit: reported, never trimmed silently.
                 rows[role] = dict(status="BLOCKED", reason=str(exc)[:300])
@@ -108,8 +98,7 @@ def make_preview(flow: Path, trial: int, roles, model: str | None = None):
                        roles={r: v.get("approval_sha256") for r, v in rows.items()})
         return dict(version=VERSION, flow=flow.resolve().name, trial=trial, run_id=record["run_id"],
                     model=model, roles=rows,
-                    maximum_api_attempts=sum(v["status"] == "READY" for v in rows.values())
-                    * (0 if model == practice.JUDGE_MODEL else CLAUDE_MAX_CALLS if is_claude_model(model) else 1),
+                    maximum_api_attempts=sum(v.get("maximum_calls", 0) for v in rows.values()),
                     executable=all(v["status"] == "READY" for v in rows.values()),
                     original_scores_unchanged=True,
                     note="미리보기는 호출하지 않습니다. 실행 결과는 새 출력 폴더에만 쓰며 원래 FLOW 기록과 점수는 바꾸지 않습니다.",
@@ -139,14 +128,15 @@ def execute(flow: Path, trial: int, roles, approval_sha256: str, output_root: Pa
         for role, packet in packets.items():
             row = info["roles"][role]
             try:
-                fresh = _preview(packet, info["model"])
+                fresh = judge_preview(packet, info["model"])
                 if fresh["approval_sha256"] != row["approval_sha256"]:
                     raise ValueError("Packet changed after preview")
+                packet = packet if len(packet) > 1 else packet[0]
                 if info["model"] == practice.JUDGE_MODEL:
-                    judged = practice.evaluate(packet if len(packet) > 1 else packet[0], out / role, out / "practice" / f"p2-{role}",
+                    judged = practice.evaluate(packet, out / role, out / "practice" / f"p2-{role}",
                                                spec.trial_timeout_seconds)
                 else:
-                    judged = evaluate(packet[0], info["model"], row["approval_sha256"], out / role,
+                    judged = evaluate(packet, info["model"], row["approval_sha256"], out / role,
                                       client_factory=client_factory)
                 verdict = read(judged / "result.json")
                 summary["results"][role] = dict(status=verdict.get("status"), assessment=verdict.get("assessment"),

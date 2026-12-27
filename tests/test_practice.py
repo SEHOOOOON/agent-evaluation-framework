@@ -50,6 +50,16 @@ def test_question_hides_p1_reviews_and_code_results_and_keeps_the_source(tmp_pat
     assert source.sources["context"]["srs"] in text
 
 
+@pytest.mark.parametrize("model", ["claude-sonnet-5-5", "gpt-6.1-sol"])
+def test_a_paid_judge_does_not_see_p1_reviews_either(model):
+    from eval_harness import judges
+    source = packet(**{"checkpoint2.json": dict(message="P1 판정"), "agent3_grounding_review.json": dict(verdict="SUPPORTED")})
+    request = judges.preview(source, model)["request"]
+    sent = (request.get("messages") or request["input"])[-1]["content"]
+    assert practice.WITHHELD in sent and not any(word in sent for word in ("P1 판정", "SUPPORTED"))
+    assert source.sources["trace"]["checkpoints_and_attempts"]["checkpoint2.json"]["message"] == "P1 판정"
+
+
 def test_readable_text_is_the_same_json():
     value = dict(a=[dict(b="가" * 90, c=None)] * 5, d=[], e=False, f="짧은\n글")
     assert "\n" in practice.readable(value) and json.loads(practice.readable(value)) == json.loads(encode(value))
@@ -196,7 +206,10 @@ def run_pipeline(args): return run_agent1(args) or run_agent2(args)
 
 
 def grade(folder):
-    text = (folder / "question.md").read_text(encoding="utf-8")
+    return grade_text((folder / "question.md").read_text(encoding="utf-8"))
+
+
+def grade_text(text):
     ids = sorted(set(re.findall(r'"criterion_id":"([A-Z0-9-]+)"', text)))
     sha = re.search(r'"packet_sha256":"([0-9a-f]{64})"', text)[1]
     return dict(packet_sha256=sha, limitations=[], judgments=[dict(

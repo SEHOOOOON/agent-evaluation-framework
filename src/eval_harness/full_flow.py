@@ -30,14 +30,14 @@ from .execution_observations import grade_run as grade_execution_observations
 from .product_expectations import ExpectedMismatch, classify as classify_product_expectation
 from .range_oracle import RangeKey, grade as grade_range
 from .tc_overlap import tc_overlap
-from .openai_judge import JudgePacket, PayloadTooLarge, encode, judge_payload, scan_payload, _unique_json_fields
+from .openai_judge import JudgePacket, PayloadTooLarge, encode, scan_payload, _unique_json_fields
 from .judges import preview as judge_preview, evaluate as judge_evaluate
 from .claude_judge import (DESTINATION as CLAUDE_DESTINATION, MAX_CALLS as CLAUDE_MAX_CALLS, is_claude_model,
                            split_model as split_claude_model)
 from .v2_recorded import (child, digest, read, write, target_pin, inventory, execution_rows,
                           findings_match_execution, report_counts_match, handoff_checks)
 
-VERSION = "full-flow-0.33"
+VERSION = "full-flow-0.34"
 DEFAULT_SRS = "docs/01_PRODUCT_SRS.md"
 DEFAULT_PRODUCT_HTML = "product_baseline/virtual-controller.html"
 ROLES = ("A1", "A2", "A3", "A4")
@@ -58,10 +58,10 @@ class FlowSpec(BaseModel):
     judge_calls_total: int = Field(default=4, ge=0, le=20)
     trial_timeout_seconds: int = Field(default=1800, ge=60, le=7200)
     product_timeout_seconds: int = Field(default=90, ge=10, le=180)
-    # P1 itself does not cap generation output. A recorded A2 response used
-    # 10,558 of the former 12,000 default, so new specs use the existing upper
-    # bound. Historical specs that set 12000 explicitly keep that value.
-    generation_max_output_tokens: int = Field(default=24000, ge=2000, le=24000)
+    # Unset sends P1's request as it is: P1 has no cap, so only the model's own maximum
+    # applies. The former default of 24,000 would have cut four of six stored P1 v2 Agent 2
+    # designs (the longest about 47,000 tokens). Historical specs that set 12000 keep that value.
+    generation_max_output_tokens: int | None = Field(default=None, ge=2000)
     # Option B (2026-10-16): mismatches a person expects on the unchanged
     # product. Bound into the preview/approval hash through the spec.
     expected_product_mismatches: list[ExpectedMismatch] = Field(default=[], max_length=20)
@@ -1152,17 +1152,19 @@ def judge_parts(run, work, spec, plan, checks, role, packet):
     """Agent 3 works TC by TC, so a packet over the limit is collected again per group of TCs.
 
     Nothing is cut: every TC is judged in one group on the full rubric, and the lowest
-    score counts. shortcut: practice only, a paid judge needs its call budget extended first.
+    score counts. A paid judge spends one call of ``judge_calls_total`` per part.
     """
     def fits(candidate):
         try:
-            judge_payload(candidate, spec.judge_model)
-            return True
-        except PayloadTooLarge:
-            return False
+            judge_preview(candidate, spec.judge_model)
+        except ValueError as exc:
+            return not isinstance(exc, PayloadTooLarge)  # any other problem is reported by the preview
+        return True
     if role != "A3" or fits(packet):
         return [packet]
     groups, parts = [[case["tc_id"] for case in read(run / "agent2_test_design.json")["test_cases"]]], []
+    if len(groups[0]) < 2:
+        return [packet]  # nothing to divide (e.g. only stored TCs were reused); the preflight reports the size
     while groups:
         group = groups.pop(0)
         part = collect_packets(run, work, spec, plan, checks, tc_group=group)[role]
@@ -1621,31 +1623,38 @@ def run_flow(target, spec, config_root, output_root, approval_sha256, *, worker=
             packets = collect_packets(run, work, spec, plan, row["checks"])
             prepared = {}
             available_slots = spec.judge_calls_total - result["judge_slots_used"]
+            reserved = 0
             preflight_failed = False
             # Prepare the entire selected evaluation batch before any paid
             # judge. Unselected roles stay unscored, not preparation failures.
-            for index_in_batch, (role, packet) in enumerate(packets.items()):
+            for role, packet in packets.items():
                 destination = root / f"trial-{index + 1}" / role
                 if role in early:
                     if early[role][0].sources["artifact"] != packet.sources["artifact"]:
                         raise ValueError("Role output changed after it was judged")
                     packet = early[role][0]
                 write(destination / "packet.json", packet.model_dump())
-                if index_in_batch >= available_slots:
+                if reserved >= available_slots:
                     row["judges"][role] = {"status": "NOT_EVALUATED", "reason": "JUDGE_BUDGET_EXHAUSTED"}
                     continue
                 if result["stop_reason"]:
                     row["judges"][role] = {"status": "NOT_EVALUATED", "reason": "SAFETY_STOP"}
                     continue
+                slots = 1
                 try:
-                    parts = judge_parts(run, work, spec, plan, row["checks"], role, packet) if spec.practice else [packet]
-                    previews = [judge_preview(part, spec.judge_model) for part in parts]
-                    preview = previews[0] if len(parts) == 1 else {"parts": previews}
+                    parts = judge_parts(run, work, spec, plan, row["checks"], role, packet)
+                    if not spec.practice:  # files cost nothing; every paid part is a call of its own
+                        slots = len(parts)
+                    if reserved + slots > available_slots:
+                        row["judges"][role] = {"status": "NOT_EVALUATED", "reason": "JUDGE_BUDGET_EXHAUSTED"}
+                        continue
+                    preview = judge_preview(parts, spec.judge_model)
                     write(destination / "preview.json", preview)
-                    prepared[role] = (packet if len(parts) == 1 else parts, preview, destination)
+                    prepared[role] = (packet if len(parts) == 1 else parts, preview, destination, slots)
                 except Exception as exc:
                     row["judges"][role] = {"status": "ERROR", "reason": type(exc).__name__}
                     preflight_failed = True
+                reserved += slots
             if preflight_failed:
                 result["stop_reason"] = "JUDGE_PREFLIGHT_FAILED"
             if inventory(run) != row["artifact_hashes"]:
@@ -1653,8 +1662,8 @@ def run_flow(target, spec, config_root, output_root, approval_sha256, *, worker=
                 row["status"] = "ERROR"
             if pool and not result["stop_reason"]:
                 early.update({role: (packet, submit(role, packet))
-                              for role, (packet, _, _) in prepared.items() if role not in early})
-            for role, (packet, preview, destination) in prepared.items():
+                              for role, (packet, *_) in prepared.items() if role not in early})
+            for role, (packet, preview, destination, slots) in prepared.items():
                 try:
                     # An answer given while P1 was still running stays valid when only another
                     # role's packet could not be prepared.
@@ -1662,7 +1671,7 @@ def run_flow(target, spec, config_root, output_root, approval_sha256, *, worker=
                     if result["stop_reason"] and not answered:
                         row["judges"][role] = {"status": "NOT_EVALUATED", "reason": "SAFETY_STOP"}
                         continue
-                    result["judge_slots_used"] += 1
+                    result["judge_slots_used"] += slots
                     row["judges"][role] = {"status": "STARTED", "server_completion": "UNKNOWN"}
                     write(root / "result.json", result)
                     judged = (early[role][1].result() if pool else

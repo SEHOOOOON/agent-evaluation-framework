@@ -42,6 +42,7 @@ python -m eval_harness rejudge-flow --flow evaluation-runs/<FLOW-...> --roles A1
 
 # 유료 호출 없이 연습: P1 v2를 돌리면서 바로 채점. 질문은 practice/ 폴더에 나오고 답 파일을 기다림
 python -m eval_harness full-flow --target <P1 v2 폴더> --spec benchmarks/p1_v2/full_flow.fan.json
+# 실제 API로 돌리려면 명세를 복사해 generation_model과 judge_model을 실제 모델 이름으로, judge_calls_total을 8로 바꿈(비용 승인 필요, P1 v2로는 아직 안 해 봄)
 # 멈췄으면 저장된 증거로 남은 역할만 이어서 연습 채점
 python -m eval_harness rejudge-flow --flow evaluation-runs/<FLOW-...> --roles A3 A4 --model practice
 
@@ -57,7 +58,7 @@ python -m eval_harness repeat-a2 --flow evaluation-runs/<FLOW-...> --target ../q
 # 범위 정답지와 시험 설계 대조 (API 없음)
 python -m eval_harness range-oracle --key benchmarks/v2/range_keys/representative-temperature.json --design <Run 폴더>/agent2_test_design.json
 
-# 대시보드
+# 대시보드 (--output으로 다른 폴더에 저장한 실행은 --runs-root <그 폴더>로 열어야 보임)
 python -m eval_harness dashboard --port 8766
 ```
 
@@ -73,6 +74,7 @@ python -m eval_harness dashboard --port 8766
 | 문서 | 내용 |
 |---|---|
 | [현재 상태와 검증 기록](PROJECT_HANDOFF.md) | 최신 실행 결과, 남은 일 |
+| [P1 v2 평가 결과](docs/p2-v2/결과.md) | 변경 요청 5개의 연습 채점 점수, 불합격 까닭, 아직 확인하지 않은 것 |
 | [세부 기준](docs/12_DETAILED_RUBRIC.md) · [Agent별 평가 명세](docs/08_AGENT_EVALUATION_SPEC.md) | 무엇으로 충족·위반·해당 없음을 판단하는지 |
 | [실행 계획](docs/11_RELIABILITY_EVALUATION_PLAN.md) | 전체 실행 사용법, 호출 한도, 중단 조건 |
 | [개선 이력](improvements/README.md) | 평가로 찾은 문제와 수정·재평가 증거 |

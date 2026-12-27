@@ -101,6 +101,23 @@ def lowest(parts):
     return [min(items, key=lambda j: (order[j["verdict"]], j.get("score", 0))) for items in rows.values()]
 
 
+def combine(packets, results):
+    """One result for a role judged in parts; a part without an accepted answer leaves no score."""
+    result = dict(results[0], parts=[dict(tc_ids=p.sources["trace"]["part"]["tc_ids"], packet_sha256=r.get("packet_sha256"),
+                                          status=r["status"], judgments=r["judgments"]) for p, r in zip(packets, results)])
+    failed = [part for part in results if part["status"] != "COMPLETED"]
+    if failed:
+        result.update({k: failed[0][k] for k in ("error", "error_type", "validation_error") if k in failed[0]},
+                      status="ERROR", judgments=[], assessment="INCOMPLETE")
+        result.pop("scoring", None)
+    else:
+        judgments = lowest(results)
+        result.update(judgments=judgments, scoring=score_summary(judgments),
+                      limitations=[text for part in results for text in part["limitations"]],
+                      assessment="ISSUES_FOUND" if any(p["assessment"] == "ISSUES_FOUND" for p in results) else "REVIEW")
+    return dict(result, packet_sha256=None, finished_at=max(part["finished_at"] for part in results))
+
+
 def ask(folder, text, accept, timeout, stop=None, answer=None):
     """Write one question and wait until ``accept`` takes the answer file. Answers are never repaired."""
     folder = Path(folder)
@@ -169,21 +186,8 @@ def evaluate(packet, output_root, folder, timeout, stop=None):
         with ThreadPoolExecutor(len(packet)) as pool:
             outs = list(pool.map(lambda i: evaluate(packet[i - 1], Path(output_root) / f"part-{i}", f"{folder}-{i}",
                                                     timeout, stop), range(1, len(packet) + 1)))
-        parts = [read(out / "result.json") for out in outs]
-        result = dict(parts[0], parts=[dict(tc_ids=p.sources["trace"]["part"]["tc_ids"], packet_sha256=r["packet_sha256"],
-                                            status=r["status"], judgments=r["judgments"]) for p, r in zip(packet, parts)])
-        failed = [part for part in parts if part["status"] != "COMPLETED"]
-        if failed:
-            result.update(status="ERROR", error=failed[0]["error"], judgments=[], assessment="INCOMPLETE")
-            result.pop("scoring", None)
-        else:
-            judgments = lowest(parts)
-            result.update(judgments=judgments, scoring=score_summary(judgments),
-                          limitations=[text for part in parts for text in part["limitations"]],
-                          assessment="ISSUES_FOUND" if any(p["assessment"] == "ISSUES_FOUND" for p in parts) else "REVIEW")
-        result.update(packet_sha256=None, finished_at=max(part["finished_at"] for part in parts))
         out = Path(output_root) / ("JUDGE-" + uuid4().hex[:12])
-        write(out / "result.json", result)
+        write(out / "result.json", combine(packet, [read(done / "result.json") for done in outs]))
         return out
     packet = hide_p1_reviews(packet)
     out = Path(output_root) / ("JUDGE-" + uuid4().hex[:12])

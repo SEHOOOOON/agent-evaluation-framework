@@ -656,8 +656,8 @@ def test_preflight_stop_is_visible_without_changing_p1_result(flow_setup, monkey
     import eval_harness.full_flow as flow
     from eval_harness.web.flows import flow_summary
     collect = flow.collect_packets
-    def oversized(*args):
-        packets = collect(*args)
+    def oversized(*args, **kwargs):
+        packets = collect(*args, **kwargs)
         from eval_harness.openai_judge import MAX_JUDGE_PAYLOAD_BYTES
         packets["A3"].sources["trace"]["probe"] = "x" * MAX_JUDGE_PAYLOAD_BYTES
         return packets
@@ -680,8 +680,8 @@ def test_all_selected_packets_preflight_before_any_judge(flow_setup, monkeypatch
     import eval_harness.full_flow as flow
     collect = flow.collect_packets
     called = []
-    def bad_later_packet(*args):
-        packets = collect(*args)
+    def bad_later_packet(*args, **kwargs):
+        packets = collect(*args, **kwargs)
         from eval_harness.openai_judge import MAX_JUDGE_PAYLOAD_BYTES
         packets["A3"].sources["trace"]["probe"] = "x" * MAX_JUDGE_PAYLOAD_BYTES if fault == "oversized" else "C:/private/path"
         return packets
@@ -702,8 +702,8 @@ def test_unselected_packets_do_not_block_limited_judge_budget(flow_setup, monkey
     import eval_harness.full_flow as flow
     collect = flow.collect_packets
     called = []
-    def oversized_unselected(*args):
-        packets = collect(*args)
+    def oversized_unselected(*args, **kwargs):
+        packets = collect(*args, **kwargs)
         from eval_harness.openai_judge import MAX_JUDGE_PAYLOAD_BYTES
         packets["A3"].sources["trace"]["probe"] = "x" * MAX_JUDGE_PAYLOAD_BYTES
         return packets
@@ -905,9 +905,39 @@ def test_meter_duplicate_and_timeout_no_retry(tmp_path):
         assert len(ledger["attempts"]) == 1 and ledger["attempts"][0]["status"] == "ERROR"
 
 
-@pytest.mark.parametrize("http_status", [200, 429, 500])
-def test_generation_real_sdk_one_http_attempt(tmp_path, http_status):
+def test_generation_connection_stays_alive_during_a_long_silent_answer(tmp_path):
+    """An Agent 2 design can take over 10 minutes with nothing on the wire."""
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    import socket
+    import threading
     import httpx
+
+    class Local(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(204)
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Local)
+    threading.Thread(target=server.handle_request, daemon=True).start()
+    client = generation_client("local-test-only", tmp_path, {"attempts": []})
+    # The transport is used directly: the client itself only talks to api.openai.com.
+    response = client._client._transport.handle_request(httpx.Request("GET", f"http://127.0.0.1:{server.server_port}/"))
+    connection = response.extensions["network_stream"].get_extra_info("socket")
+    assert connection.getsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE)
+    response.close()
+    client.close()
+    server.server_close()
+
+
+@pytest.mark.parametrize("http_status", [200, 429, 500])
+def test_generation_real_sdk_one_http_attempt(tmp_path, monkeypatch, http_status):
+    import httpx
+    p1_limit = 1200 if http_status == 200 else None  # P1 v2 names its own limit, the first P1 did not
+    monkeypatch.setitem(sys.modules, "qa_pipeline_io",
+                        SimpleNamespace(**({"MODEL_TIMEOUT_SECONDS": p1_limit} if p1_limit else {})))
     requests = []
     def handler(request):
         requests.append(request)
@@ -922,8 +952,8 @@ def test_generation_real_sdk_one_http_attempt(tmp_path, http_status):
     ledger = {"attempts": [], "fatal": None}
     with generation_client("local-test-only", tmp_path, ledger,
                            transport=httpx.MockTransport(handler)) as client:
-        # P1 alone uses the SDK default; a 120 s cap cut off a real A2 response.
-        assert client.timeout == 600
+        # As long as P1 alone would wait (else the SDK default); a 120 s cap cut off a real A2 response.
+        assert client.timeout == (p1_limit or 600)
         meter = MeteredResponses(client, "A1", tmp_path, ledger, 2, set())
         kwargs = dict(model="test", input=[{"role": "user", "content": "18도"}], store=False, text_format=Payload)
         if http_status == 200:
@@ -932,7 +962,7 @@ def test_generation_real_sdk_one_http_attempt(tmp_path, http_status):
             with pytest.raises(RuntimeError):
                 meter.parse(**kwargs)
     assert len(requests) == len(ledger["http_requests"]) == 1
-    assert json.loads(requests[0].content)["max_output_tokens"] == 24000
+    assert "max_output_tokens" not in json.loads(requests[0].content)  # P1 sends no cap, so neither does P2
 
 
 def test_flow_api_hides_workspace_and_separates_test_mode(flow_setup, known_bad_root):
@@ -1259,13 +1289,18 @@ def test_incomplete_server_response_stops_further_calls(tmp_path, status):
     assert ledger["attempts"][0]["server_completion"] == status
 
 
-def test_generation_output_cap_default_and_explicit_historical_value():
-    """New specs use the existing upper bound; old specs that set 12000 keep it."""
+def test_generation_output_cap_default_and_explicit_historical_value(tmp_path):
+    """New specs add no cap to P1's request; old specs that set 12000 keep it."""
     base = dict(case_id="CAP", request="r.json", oracle="o.json", generation_model="m")
-    assert FlowSpec(**base).generation_max_output_tokens == 24000
-    assert FlowSpec(**base, generation_max_output_tokens=12000).generation_max_output_tokens == 12000
+    assert FlowSpec(**base).generation_max_output_tokens is None
+    sent = []
+    client = SimpleNamespace(responses=SimpleNamespace(parse=lambda **kwargs: sent.append(kwargs) or SimpleNamespace(
+        id="r", status="completed", output_parsed=Payload(text="x"))))
+    MeteredResponses(client, "A1", tmp_path, {"attempts": [], "fatal": None}, 1, set(), 12000).parse(
+        model="m", input=[], store=False, text_format=Payload)
+    assert sent[0]["max_output_tokens"] == 12000
     with pytest.raises(ValueError):
-        FlowSpec(**base, generation_max_output_tokens=24001)
+        FlowSpec(**base, generation_max_output_tokens=1999)
     root = Path(__file__).resolve().parents[1] / "benchmarks/v2"
     for name in ("full_flow.imp001-recheck.json", "full_flow.imp002-recheck.json", "full_flow.three-call-pilot.json"):
         assert FlowSpec.model_validate_json((root / name).read_text(encoding="utf-8")).generation_max_output_tokens == 12000
