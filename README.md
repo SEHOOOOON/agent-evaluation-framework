@@ -42,7 +42,7 @@ python -m eval_harness rejudge-flow --flow evaluation-runs/<FLOW-...> --roles A1
 
 # 유료 호출 없이 연습: P1 v2를 돌리면서 바로 채점. 질문은 practice/ 폴더에 나오고 답 파일을 기다림
 python -m eval_harness full-flow --target <P1 v2 폴더> --spec benchmarks/p1_v2/full_flow.fan.json
-# 실제 API로 돌리려면 명세를 복사해 generation_model과 judge_model을 실제 모델 이름으로, judge_calls_total을 8로 바꿈(비용 승인 필요, P1 v2로는 아직 안 해 봄)
+# 실제 API로 돌리려면 명세를 복사해 generation_model과 judge_model을 실제 모델 이름으로, judge_calls_total을 8로 바꿈(비용 승인 필요. P1 v2로는 요청 3과 7을 생성만 실제 API로, 채점은 구독 요금의 Claude로 해 봄)
 # 멈췄으면 저장된 증거로 남은 역할만 이어서 연습 채점
 python -m eval_harness rejudge-flow --flow evaluation-runs/<FLOW-...> --roles A3 A4 --model practice
 
