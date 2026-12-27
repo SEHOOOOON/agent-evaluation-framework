@@ -516,13 +516,13 @@ def test_untested_c02_is_not_applicable_and_revision_counts_for_a2_01():
     """2026-10-17 사람 대조: H-1 (C02 시험 안 됨 → 해당 없음), H-3 (기존 TC 고쳐 쓰기)."""
     from eval_harness.detailed_rubric import CRITERIA, VERSION
     rows = {row["criterion_id"]: row for row in CRITERIA}
-    assert VERSION == "role-rubric-2.8"
+    assert VERSION == "role-rubric-2.9"
     assert "NOT_APPLICABLE" in rows["C02"]["applicability"] and "H-1" in rows["C02"]["applicability"]
     assert "기존_TC_수정" in rows["A2-01"]["pass_condition"] and "H-3" in rows["A2-01"]["fail_condition"]
     from eval_harness.openai_judge import SYSTEM
     assert "시험되지 않은 능력" in SYSTEM and "NOT_APPLICABLE로 두고" in SYSTEM
     # Saved packets of the previous profile still load.
-    assert JudgePacket.model_fields["rubric_profile"].annotation.__args__ == ("custom", "role-rubric-2.5", "role-rubric-2.6", "role-rubric-2.7", "role-rubric-2.8")
+    assert JudgePacket.model_fields["rubric_profile"].annotation.__args__ == ("custom", "role-rubric-2.5", "role-rubric-2.6", "role-rubric-2.7", "role-rubric-2.8", "role-rubric-2.9")
 
 
 def test_operation_and_check_in_one_step_line_is_tc_r02_failure():
@@ -540,6 +540,13 @@ def test_tc_r07_requires_restore_check_for_every_changed_value():
     row = next(r for r in CRITERIA if r["criterion_id"] == "TC-R07")
     assert "바꾼 값마다" in row["pass_condition"]
     assert "일부" in row["fail_condition"] and "모드" in row["fail_condition"] and "3점 이하" in row["fail_condition"]
+
+
+def test_tc_r07_covers_reused_tcs_too():
+    """2.9 (2026-12-27, IMP-029): 새 TC와 섞이면 다시 고른 기존 TC의 복원 확인 누락을 놓친 채점이 있었음."""
+    from eval_harness.detailed_rubric import CRITERIA
+    row = next(r for r in CRITERIA if r["criterion_id"] == "TC-R07")
+    assert "신규 TC와 다시 고른 기존 TC" in row["applicability"] and "existing_tc_catalog" in row["applicability"]
 
 
 def test_reason_in_chinese_or_japanese_is_rejected_unless_quoted():

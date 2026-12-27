@@ -126,13 +126,17 @@ def test_scope_and_keyboard_controls_are_explicit():
     assert 'id="assets-details"' not in html
 
 
-def test_current_26_definitions_match_runtime_without_regrading_old_scores():
+def test_published_26_definitions_stay_at_2_8_and_differ_from_runtime_only_in_tc_r07():
     from eval_harness.detailed_rubric import CRITERIA, VERSION, SCORE_VERSION, evaluation_method
     raw = (PAGE / 'rubric.js').read_text(encoding='utf-8')
     data = json.loads(raw.split('window.PORTFOLIO_RUBRIC = ', 1)[1].strip().removesuffix(';'))
-    assert data['version'] == VERSION == 'role-rubric-2.8'
+    # The published scores were given with 2.8, so the page keeps that text; 2.9 changed one field (IMP-029).
+    assert (data['version'], VERSION) == ('role-rubric-2.8', 'role-rubric-2.9')
     assert data['score_version'] == SCORE_VERSION
-    assert data['criteria'] == [dict(**row, method=evaluation_method(row['criterion_id'])) for row in CRITERIA]
+    runtime = [dict(**row, method=evaluation_method(row['criterion_id'])) for row in CRITERIA]
+    changed = [(old['criterion_id'], key) for old, new in zip(data['criteria'], runtime, strict=True)
+               for key in old.keys() | new.keys() if old.get(key) != new.get(key)]
+    assert changed == [('TC-R07', 'applicability')]
     assert {c['criterion_id'] for c in data['criteria']} == {c['criterion_id'] for c in evidence()['criteria']}
     assert {owner: sum(c['owner'] == owner for c in data['criteria'])
             for owner in ('A1', 'A2', 'A3', 'A4', 'COMMON', 'E2E')} == {
