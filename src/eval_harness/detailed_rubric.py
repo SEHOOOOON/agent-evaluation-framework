@@ -354,18 +354,40 @@ def new_plan_not_required(packet):
             and isinstance(existing, list) and bool(existing))
 
 
+def every_new_tc_excluded(packet):
+    """New TCs existed, but P1 marked each one as not automatable, so there is no plan to compare (IMP-030)."""
+    artifact = packet.sources.get("artifact", {})
+    context = packet.sources.get("context", {})
+    if packet.agent_id != "A3" or not isinstance(artifact, dict) or not isinstance(context, dict):
+        return False
+    selection = artifact.get("selection", {})
+    upstream = context.get("upstream", {})
+    design = upstream.get("agent2_test_design.json", {}) if isinstance(upstream, dict) else {}
+    if (artifact.get("new_plan") != "NOT_REQUIRED_OR_EXCLUDED" or set(artifact) != {"new_plan", "selection", "execution"}
+            or not isinstance(selection, dict) or not isinstance(design, dict)):
+        return False
+    designed, candidates = design.get("test_cases"), selection.get("candidates")
+    if not all(isinstance(rows, list) and rows and all(isinstance(row, dict) and row.get("tc_id") for row in rows)
+               for rows in (designed, candidates)):
+        return False
+    return (selection.get("status") == "NOT_AUTOMATABLE" and selection.get("selected_tc_ids") == []
+            and all(row.get("status") == "NOT_AUTOMATABLE" for row in candidates)
+            and sorted(row["tc_id"] for row in candidates) == sorted(row["tc_id"] for row in designed))
+
+
 def coverage(packet):
     if packet.rubric_profile == VERSION:
         if [item.model_dump() for item in packet.rubric] != [r for r in role_items(packet.agent_id) if r["criterion_id"] not in PYTHON_CRITERIA]:
             raise ValueError("Role rubric is missing, altered, reordered or for a different agent")
     result = []
-    no_plan = new_plan_not_required(packet)
+    no_plan, all_excluded = new_plan_not_required(packet), every_new_tc_excluded(packet)
     for item in packet.rubric:
         missing = [key for key in item.evidence_requirements
                    if key not in packet.sources or packet.sources[key] in (None, "", [], {})
                    or not isinstance(packet.sources[key], (str, list, dict))
                    or isinstance(packet.sources[key], str) and not packet.sources[key].strip()]
-        not_applicable = item.requires_new_plan and no_plan
+        # A3-02 stays open after an exclusion: whether the exclusion was right is still judged there.
+        not_applicable = item.requires_new_plan and no_plan or item.criterion_id == "A3-01" and all_excluded
         result.append(dict(criterion_id=item.criterion_id, parent_id=item.parent_id,
                            status="NOT_APPLICABLE" if not_applicable else "MISSING_EVIDENCE" if missing else "READY_FOR_REVIEW",
                            missing_sources=missing))

@@ -211,6 +211,39 @@ def test_no_plan_claim_cannot_hide_missing_inventory(mutation):
         validate_judgment(p, response(p, {"A3-02": "NOT_APPLICABLE"}))
 
 
+def excluded_packet():
+    p = reuse_packet()
+    p.sources["context"]["upstream"]["agent2_test_design.json"]["test_cases"] = [{"tc_id": "NEW-1"}, {"tc_id": "NEW-2"}]
+    p.sources["artifact"]["selection"] = dict(
+        status="NOT_AUTOMATABLE", selected_tc_ids=[], planned_tc_ids=["NEW-1", "NEW-2"],
+        candidates=[{"tc_id": tc, "status": "NOT_AUTOMATABLE"} for tc in ("NEW-1", "NEW-2")])
+    return p
+
+
+def test_all_new_tcs_excluded_makes_only_the_plan_comparison_not_applicable():
+    p = excluded_packet()
+    assert validate_judgment(p, response(p, {"A3-01": "NOT_APPLICABLE", "A3-02": "REVIEW"}))
+    # The exclusion itself may be wrong, so A3-02 can never be waved through.
+    with pytest.raises(ValueError):
+        validate_judgment(p, response(p, {"A3-01": "NOT_APPLICABLE", "A3-02": "NOT_APPLICABLE"}))
+    with pytest.raises(ValueError):
+        validate_judgment(p, response(p, {"A3-02": "REVIEW"}))
+
+
+@pytest.mark.parametrize("mutation", ["unlisted", "one_eligible", "selected", "status", "plan_exists", "no_candidates"])
+def test_partial_exclusion_is_not_accepted_as_not_applicable(mutation):
+    p = excluded_packet()
+    artifact, selection = p.sources["artifact"], p.sources["artifact"]["selection"]
+    if mutation == "unlisted": selection["candidates"].pop()
+    if mutation == "one_eligible": selection["candidates"][0]["status"] = "ELIGIBLE"
+    if mutation == "selected": selection["selected_tc_ids"] = ["NEW-1"]
+    if mutation == "status": selection["status"] = "ELIGIBLE"
+    if mutation == "plan_exists": artifact["agent3_automation_plan.json"] = {}
+    if mutation == "no_candidates": selection["candidates"] = []
+    with pytest.raises(ValueError):
+        validate_judgment(p, response(p, {"A3-01": "NOT_APPLICABLE", "A3-02": "REVIEW"}))
+
+
 def test_development_gap_pair_requires_only_requested_missing_information():
     dataset = yaml.safe_load((ROOT / "benchmarks/development/agent_behavior_cases.yaml").read_text(encoding="utf-8"))
     cases = {case["case_id"]: case for case in dataset["cases"]}
