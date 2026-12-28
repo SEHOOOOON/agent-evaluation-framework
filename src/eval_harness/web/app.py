@@ -39,7 +39,7 @@ def create_app(
     }
     app = FastAPI(
         title="Project1 Agent Quality Evaluation",
-        version="0.3.0",
+        version="2.0.0",
         docs_url=None,
         redoc_url=None,
         openapi_url=None,
@@ -61,7 +61,7 @@ def create_app(
         return {
             "status": "ok",
             "service": "project1-agent-quality-evaluation",
-            "version": "0.3.0",
+            "version": "2.0.0",
         }
 
     @app.get("/api/evaluation-design")

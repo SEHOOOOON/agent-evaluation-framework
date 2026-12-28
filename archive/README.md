@@ -4,6 +4,7 @@
 
 | 시점 | 자료 | 용도 |
 |---|---|---|
+| 2026-12-28 | [portfolio-v1-20261228/](portfolio-v1-20261228/index.html) | v2로 바꾸기 전의 소개·평가 결과·점수표. 점수와 글은 그대로이고 옮긴 위치에 맞게 링크 경로만 바꿈 |
 | 2026-10-16 | [portfolio-v3-20261016/](portfolio-v3-20261016/README.md) | 네 페이지를 새로 써 본 디자인 시안과 당시 백업. 최종 포트폴리오에 쓰지 않음 |
 | 2026-10-11 | [portfolio-backup/index.before-balance-20261011.html](portfolio-backup/index.before-balance-20261011.html) | 소개 페이지 균형 조정 전 백업 |
 

@@ -30,11 +30,11 @@ def _read(name):
 
 
 def test_homepage_is_readable_without_disclosures_or_javascript():
-    # 2026-10-25 사용자 결정: 소개는 접기·스크립트 없이 왜 필요한가 → 방법 → 사례 2개 → 결과 → 한계 순서로 읽힌다.
+    # 접기·스크립트 없이 왜 필요한가 → 방법 → 사례 2개 → 채점 AI 시험 → 결과 → 한계 순서로 읽힌다(v2, 2026-12-28).
     text = _read("index.html")
     page = Links(text)
     assert "script" not in page.tags and "details" not in page.tags and " hidden" not in text
-    order = ("why", "method", "case-range", "case-restore", "judge", "results", "scope")
+    order = ("why", "method", "case-restore", "case-judge", "judge", "results", "scope")
     positions = [text.index('id="' + name + '"') for name in order]
     assert positions == sorted(positions)
     assert len(page.ids) == len(set(page.ids))
@@ -47,9 +47,8 @@ def test_new_report_is_static_and_points_to_scores_and_detail():
     report = _read("report.html")
     page = Links(report)
     assert "script" not in page.tags
-    positions = [report.index('id="' + name + '"') for name in ("latest", "repeat", "human", "improvements")]
+    positions = [report.index('id="' + name + '"') for name in ("latest", "judge-test", "human", "improvements")]
     assert positions == sorted(positions)
-    assert '<details class="story-fold" id="models"' in report
     assert 'href="scores.html"' in report
     assert "story-cta" not in report
 
@@ -60,26 +59,37 @@ def test_scores_page_lists_all_26_criteria_for_five_requests():
     assert len(rows) == len(set(rows)) == 26
     header = re.search(r"<thead>(.*?)</thead>", scores, re.S).group(1)
     assert header.count('class="req"') == 5
-    # 온도 요청의 두 감점(정답 시험 4점, 복원 3점)은 점수표와 설명에 같이 남긴다.
-    assert re.search(r'TC-R05</span>[^<]*</th><td class="who">프로그램</td>(<td[^>]*>[^<]*</td>){4}<td class="s4">4</td>', scores)
-    assert re.search(r'TC-R07</span>[^<]*</th><td class="who">AI</td>(<td[^>]*>[^<]*</td>){4}<td class="s3">3</td>', scores)
+    # 불합격은 점수표에서 빠지지 않는다. 열은 그룹, 현장 리모컨(실제 API), 풍량, 응답 없는 장비(실제 API), 최저 온도.
+    cells = {cid: re.findall(r'<td class="(?!who)[^"]*">([^<]*)</td>', row)
+             for cid, row in re.findall(r'<span class="cid">([^<]+)</span>(.*?)</tr>', scores)}
+    assert {cid: row for cid, row in cells.items() if "3" in row} == {
+        "TC-R02": ["4", "5", "5", "3", "5"], "TC-R05": ["보류", "3", "5", "5", "5"],
+        "TC-R07": ["3", "3", "5", "3", "4"], "A3-02": ["4", "3", "5", "보류", "5"]}
+    assert cells["A3-01"][3] == "해당 없음"  # IMP-030: 새 TC가 모두 제외돼 비교할 계획이 없음
+    assert all(value in ("보류", "해당 없음") for cid in ("C02", "E01", "E02", "E03", "E04") for value in cells[cid])
 
 
 def test_intro_and_report_scores_agree():
-    home = _read("index.html")
-    report = _read("report.html")
-    # 2026-10-27: 잠금은 분석 단계까지만 평가해 평균 대신 충족 수(4/4)로 표시한다.
-    # 2026-11-15 사용자 결정: 소개 페이지에 요청별 결과 표를 다시 둔다.
-    intro = re.findall(r'<td><b(?: class="scenario-warning")?>([0-9./]+)</b>', home)
-    summary = re.findall(r'<div(?: class="warn")?><span>[^<]+</span><b>([0-9./]+)</b>', report)
-    assert intro == summary == ["4/4", "5.0", "5.0", "5.0", "4.86"]
+    home, report = _read("index.html"), _read("report.html")
+    for phrase in ("45개 항목 중 42개는 같았고 3개는 내려갔습니다", "32개", "0번 → 3번"):
+        assert phrase in home and phrase in report, phrase
+    assert report.count("불합격으로 내려감") == 2 and "3 · 5 · 3" in report
+
+
+def test_v1_pages_are_kept_in_the_archive():
+    old = ROOT / "archive/portfolio-v1-20261228"
+    assert "4.86" in (old / "scores.html").read_text(encoding="utf-8")
+    for name in ("index.html", "report.html", "scores.html"):
+        for link in Links((old / name).read_text(encoding="utf-8")).links:
+            if not link.startswith(("http", "#", "../../../")):
+                assert (old / link.partition("#")[0]).is_file(), (name, link)
 
 
 def test_intro_keeps_core_cases_and_limits():
     text = _read("index.html")
-    for phrase in ("필수 시험 5개 중 3개", "8번 모두 5개", "4번 모두 빠짐", "3번 모두 포함",
-                   "12개를 다시 비교했고 모두 같았습니다", "점수만으로 합격을 정하지 않습니다",
-                   "이 누락은 사람이 실행 결과를 검토하다 먼저 찾았고"):
+    for phrase in ("209개 중 159개", "13개 중 13개", "4 · 4 · 4", "3 · 3 · 3", "5 · 5 · 4",
+                   "점수만으로 합격을 정하지 않습니다", "독립 평가가 아님",
+                   "이 문제들은 고치지 않고 평가에서 찾은 문제로 기록했습니다"):
         assert phrase in text, phrase
     assert text.count('class="by"') == 4
 
